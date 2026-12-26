@@ -40,10 +40,15 @@ Interactive UI invariants (learned the hard way):
 - Do NOT call `[window close]` on the overlay under ARC: AppKit releases a closed NSWindow and the
   local strong reference over-releases on scope exit (SIGSEGV after the picker returns). Use
   `orderOut:` only and let ARC release the window/view.
-- Releasing a valid drag in the picker sets `confirmed`/`finished` immediately, crops the frozen
-  image, and enters the annotation editor (`shot_edit_annotations`). Esc in either stage returns
-  `cancelled` (exit 6) and never writes an output file. Crop coordinates are top-left image
-  pixels; `target` is global screen points.
+- Picker supports two gestures: (1) drag >=3pt selects a region from the frozen image; release
+  crops it and enters `shot_edit_annotations`; (2) a click without dragging picks the topmost
+  normal window (layer 0, front-to-back from CGWindowList, display-local rects in
+  `candidateWindows`) under the pointer. Hover (`mouseMoved` tracking area) highlights the
+  candidate and draws `App — Title`. Window selection captures fresh via
+  `shot_capture_window_image` (not a crop of the frozen display), fills `shot_pick_result`
+  `target_kind=1/window_id/app/title`, and runs the same annotator. Esc in either stage returns
+  `cancelled` (exit 6) and writes no output. Region coordinates are top-left image pixels;
+  `target` is global screen points. `shot_pick_result` / `PickOutcome` layouts must stay in sync.
 - The annotation editor (`AgentshotAnnotatorView`) previews shapes in the same grouped order as
   `apply_annotations` (box -> arrow -> text -> redact) and applies them through the same
   `shot_image_*` C functions on save, so preview and output agree. Undo removes the last created

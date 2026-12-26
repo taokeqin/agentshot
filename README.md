@@ -12,7 +12,7 @@
 - [x] `capture`：主屏 / 指定显示器 / 指定窗口 / 指定区域 → PNG 和/或剪贴板，可叠加确定性标注
 - [x] 标注：`--redact`（实心遮挡）、`--box`（边框）、`--arrow`（箭头）、`--text`（文字）
 - [x] `annotate`：对已有图片执行同一套标注
-- [x] `pick`：冻结当前显示器画面，全屏覆盖层拖拽选区，松手直接进入标注编辑器
+- [x] `pick`：冻结当前显示器画面；拖拽选区或点击窗口（悬停高亮），直接进入标注编辑器
 - [x] 手动标注编辑器：框选/箭头/实心遮挡/文字，支持撤销、放大预览，保存时应用标注
 - [x] `menubar`：菜单栏常驻；全局热键 `⌘⇧2` 唤起选区；全屏捕获；两个入口都先进入标注编辑器，再保存 PNG/剪贴板
 - [x] 统一 JSON 响应与错误格式、稳定退出码
@@ -68,7 +68,7 @@ agentshot annotate /tmp/a.png \
 
 agentshot annotate /tmp/a.png --box 10,10,100,100 --clipboard --json
 
-# 交互式选区：冻结屏幕 → 拖拽选区 → 松手进入标注编辑器 → Enter 保存 / Esc 取消
+# 交互式选区：冻结屏幕 → 拖拽选区或点击窗口 → 进入标注编辑器 → 保存 / 取消
 agentshot pick --out /tmp/picked.png --json
 agentshot pick --display 1 --clipboard --json
 
@@ -81,10 +81,11 @@ agentshot menubar --dir ~/Pictures/agentshot
 ### 交互式选区 `pick`
 
 - 仅在选定显示器（默认主屏）上显示覆盖层；画面在交互前冻结，所见即所得。
-- 拖拽选择区域，**松手即进入标注编辑器**（见下节）；选区小于 2×2 points 会被忽略并提示。
+- **拖拽选区**：松开鼠标即进入标注编辑器（见下节）；选区小于 2×2 points 会被忽略并提示。
+- **点击窗口**：鼠标悬停到普通窗口上会高亮窗口边框并显示 `App — 标题`，单击即可捕获该窗口（走 ScreenCaptureKit 单窗口捕获，忽略阴影，仅该窗口内容），然后进入同一个标注编辑器。未命中窗口的单击只响提示音，不会误判为选区。
 - 在选区阶段按 `Esc` 或在编辑器按 `Esc` 都会取消整个捕获（返回 `error.code = "cancelled"`，exit `6`，不写文件）。
-- 输出 JSON 与 `capture` 相同，但 `command` 为 `"pick"`，`target` 是 `kind: "rect"`（全局 points），`width`/`height` 是最终带标注的 PNG 像素尺寸。
-- 同样的结果总可以用非交互命令实现：`agentshot capture --rect X,Y,W,H --out ...`（再 `annotate` 或直接传 `--redact` 等）。
+- 输出 JSON 与 `capture` 相同，但 `command` 为 `"pick"`：选区域时 `target.kind = "rect"`（全局 points）；点窗口时 `target.kind = "window"`，带 `window_id` / `app` / `title`。`width`/`height` 是最终带标注的 PNG 像素尺寸。
+- 同样的结果总可以用非交互命令实现：`agentshot capture --rect X,Y,W,H --out ...` 或 `agentshot capture --window ID --out ...`（再 `annotate` 或直接传 `--redact` 等）。
 
 ### 手动标注编辑器
 
@@ -122,6 +123,7 @@ agentshot menubar --dir ~/Pictures/agentshot
   - `Reveal Last Screenshot`：在 Finder 中显示最近一次保存的文件
   - `Quit agentshot`
 - 文件保存到 `--dir`（默认 `~/Pictures/agentshot/`），命名 `agentshot-YYYYMMDD-HHMMSS.png`，同秒重名自动加 `-2` 等后缀。
+- 菜单栏的 `Capture Area…` 同样支持拖拽选区或点击窗口；点击窗口后会在标注编辑器里编辑该窗口截图。
 - 保存成功播放系统 `Tink` 提示音；失败时 `NSBeep` 并把原因写到 stderr；编辑器里按 `Esc` 取消不提示错误。
 - 截图在进入编辑器前已冻结；编辑器不修改屏幕内容，注释只画在输出图片上。
 - 需要宿主进程拥有屏幕录制权限；从终端运行会复用终端（或运行 agent）的权限。
@@ -192,7 +194,7 @@ agentshot menubar --dir ~/Pictures/agentshot
 - `sha256`：写入文件时对 PNG 字节计算的摘要，方便后续校验。
 - `annotations`：本次实际应用的标注数量；`capture` 未带标注时省略。
 
-`pick` 成功（`command` 为 `"pick"`，`target` 是选区的全局 screen points）：
+`pick` 成功（选区域时 `target` 是全局 screen points；点窗口时 `target` 为 `kind: "window"` 并带 `window_id` / `app` / `title`）：
 
 ```json
 {

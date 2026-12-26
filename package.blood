@@ -1,6 +1,6 @@
 Package {
     name: "agentshot"
-    version: "0.3.7"
+    version: "0.3.8"
     src: "src"
     entry: "agentshot.main"
     ffi: Ffi {

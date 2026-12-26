@@ -1047,6 +1047,10 @@ typedef struct {
     double y;
     double width;
     double height;
+    int32_t target_kind; // 0 = region rect, 1 = window
+    uint32_t window_id;
+    char app[256];
+    char title[512];
 } shot_pick_result;
 
 @interface AgentshotPickerWindow : NSWindow
@@ -1068,6 +1072,11 @@ typedef struct {
 @property (nonatomic, assign) BOOL hasSelection;
 @property (nonatomic, assign) BOOL dragging;
 @property (nonatomic, assign) NSPoint dragStart;
+@property (nonatomic, assign) BOOL dragMoved;
+@property (nonatomic, strong) NSArray<NSDictionary *> *candidateWindows;
+@property (nonatomic, strong) NSDictionary *hoveredWindow;
+@property (nonatomic, strong) NSDictionary *clickedWindow;
+@property (nonatomic, strong) NSTrackingArea *hoverTrackingArea;
 @property (nonatomic, assign) BOOL finished;
 @property (nonatomic, assign) BOOL confirmed;
 @end
@@ -1088,6 +1097,42 @@ typedef struct {
 
 - (void)resetCursorRects {
     [self addCursorRect:self.bounds cursor:[NSCursor crosshairCursor]];
+}
+
+- (void)updateTrackingAreas {
+    [super updateTrackingAreas];
+    if (self.hoverTrackingArea != nil) {
+        [self removeTrackingArea:self.hoverTrackingArea];
+    }
+    NSTrackingAreaOptions options = NSTrackingMouseMoved | NSTrackingActiveInKeyWindow |
+                                    NSTrackingInVisibleRect;
+    self.hoverTrackingArea = [[NSTrackingArea alloc] initWithRect:self.bounds
+                                                          options:options
+                                                            owner:self
+                                                         userInfo:nil];
+    [self addTrackingArea:self.hoverTrackingArea];
+}
+
+- (NSDictionary *)windowAtViewPoint:(NSPoint)p {
+    for (NSDictionary *info in self.candidateWindows) {
+        NSRect r = [info[@"rect"] rectValue];
+        if (NSPointInRect(p, r)) {
+            return info;
+        }
+    }
+    return nil;
+}
+
+- (void)mouseMoved:(NSEvent *)event {
+    if (self.dragging) {
+        return;
+    }
+    NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];
+    NSDictionary *win = [self windowAtViewPoint:p];
+    if (win != self.hoveredWindow) {
+        self.hoveredWindow = win;
+        [self setNeedsDisplay:YES];
+    }
 }
 
 - (NSRect)selectionPixelRect {
@@ -1147,12 +1192,58 @@ typedef struct {
         [[NSColor colorWithCalibratedWhite:0.0 alpha:0.72] setFill];
         [[NSBezierPath bezierPathWithRoundedRect:pill xRadius:4.0 yRadius:4.0] fill];
         [label drawAtPoint:text_at withAttributes:attrs];
+    } else if (self.hoveredWindow != nil) {
+        NSRect wr = [self.hoveredWindow[@"rect"] rectValue];
+        NSBezierPath *dim = [NSBezierPath bezierPathWithRect:self.bounds];
+        [dim appendBezierPathWithRect:wr];
+        dim.windingRule = NSWindingRuleEvenOdd;
+        [[NSColor colorWithCalibratedWhite:0.0 alpha:0.48] setFill];
+        [dim fill];
+
+        NSBezierPath *border = [NSBezierPath bezierPathWithRect:NSInsetRect(wr, 0.5, 0.5)];
+        border.lineWidth = 3.0;
+        [[NSColor colorWithCalibratedWhite:0.0 alpha:0.65] setStroke];
+        [border stroke];
+        border.lineWidth = 2.0;
+        [[NSColor colorWithSRGBRed:0.25 green:0.66 blue:1.0 alpha:1.0] setStroke];
+        [border stroke];
+
+        NSString *app = self.hoveredWindow[@"app"] ?: @"";
+        NSString *title = self.hoveredWindow[@"title"] ?: @"";
+        NSString *label = title.length > 0
+            ? [NSString stringWithFormat:@"%@ — %@", app, title] : app;
+        if (label.length == 0) {
+            label = @"Window";
+        }
+        if (label.length > 60) {
+            label = [[label substringToIndex:59] stringByAppendingString:@"…"];
+        }
+        NSDictionary *label_attrs = @{
+            NSFontAttributeName : [NSFont systemFontOfSize:13.0 weight:NSFontWeightSemibold],
+            NSForegroundColorAttributeName : NSColor.whiteColor,
+        };
+        NSSize lsize = [label sizeWithAttributes:label_attrs];
+        CGFloat lx = wr.origin.x + 6.0;
+        CGFloat ly = wr.origin.y - lsize.height - 10.0;
+        if (ly < 42.0) {
+            ly = wr.origin.y + 6.0;
+        }
+        if (lx + lsize.width + 12.0 > self.bounds.size.width - 6.0) {
+            lx = fmax(6.0, self.bounds.size.width - 6.0 - lsize.width - 12.0);
+        }
+        if (lx < 6.0) {
+            lx = 6.0;
+        }
+        NSRect pill = NSMakeRect(lx - 6.0, ly - 3.0, lsize.width + 12.0, lsize.height + 6.0);
+        [[NSColor colorWithCalibratedWhite:0.0 alpha:0.72] setFill];
+        [[NSBezierPath bezierPathWithRoundedRect:pill xRadius:4.0 yRadius:4.0] fill];
+        [label drawAtPoint:NSMakePoint(lx, ly) withAttributes:label_attrs];
     } else {
         [[NSColor colorWithCalibratedWhite:0.0 alpha:0.25] setFill];
         [[NSBezierPath bezierPathWithRect:self.bounds] fill];
     }
 
-    NSString *hint = @"Drag to select  ·  Release to annotate  ·  Esc to cancel";
+    NSString *hint = @"Drag to select an area  ·  Click a window to capture it  ·  Esc to cancel";
     NSDictionary *hint_attrs = @{
         NSFontAttributeName : [NSFont systemFontOfSize:14.0 weight:NSFontWeightSemibold],
         NSForegroundColorAttributeName : NSColor.whiteColor,
@@ -1173,6 +1264,7 @@ typedef struct {
     NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];
     self.dragStart = p;
     self.dragging = YES;
+    self.dragMoved = NO;
     self.hasSelection = NO;
     self.selection = NSMakeRect(p.x, p.y, 0.0, 0.0);
     [self setNeedsDisplay:YES];
@@ -1183,6 +1275,10 @@ typedef struct {
         return;
     }
     NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];
+    if (!self.dragMoved && hypot(p.x - self.dragStart.x, p.y - self.dragStart.y) < 3.0) {
+        return;
+    }
+    self.dragMoved = YES;
     self.selection = NSMakeRect(fmin(self.dragStart.x, p.x), fmin(self.dragStart.y, p.y),
                                 fabs(p.x - self.dragStart.x), fabs(p.y - self.dragStart.y));
     self.hasSelection = YES;
@@ -1195,6 +1291,22 @@ typedef struct {
     }
     self.dragging = NO;
     NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];
+    if (!self.dragMoved) {
+        // A click without dragging captures the window under the pointer.
+        NSDictionary *win = [self windowAtViewPoint:p];
+        if (win != nil) {
+            self.hoveredWindow = win;
+            self.clickedWindow = win;
+            self.hasSelection = NO;
+            self.confirmed = YES;
+            self.finished = YES;
+        } else {
+            self.hasSelection = NO;
+            NSBeep();
+        }
+        [self setNeedsDisplay:YES];
+        return;
+    }
     NSRect rect = NSMakeRect(fmin(self.dragStart.x, p.x), fmin(self.dragStart.y, p.y),
                              fabs(p.x - self.dragStart.x), fabs(p.y - self.dragStart.y));
     if (rect.size.width >= 2.0 && rect.size.height >= 2.0) {
@@ -1214,6 +1326,10 @@ typedef struct {
     unsigned short key = event.keyCode;
     if (key == 36u || key == 76u) {
         if (self.hasSelection) {
+            self.confirmed = YES;
+            self.finished = YES;
+        } else if (self.hoveredWindow != nil) {
+            self.clickedWindow = self.hoveredWindow;
             self.confirmed = YES;
             self.finished = YES;
         } else {
@@ -2345,6 +2461,7 @@ static int32_t shot_edit_annotations(void *handle, NSScreen *screen, BOOL save_c
                                     NSWindowCollectionBehaviorStationary |
                                     NSWindowCollectionBehaviorFullScreenAuxiliary;
         window.contentView = view;
+        window.acceptsMouseMovedEvents = YES;
 
         [app activateIgnoringOtherApps:YES];
         [window makeKeyAndOrderFront:nil];
@@ -2414,11 +2531,57 @@ void *shot_pick_region(uint32_t display_id, shot_pick_result *out_result, int32_
         size_t image_h = CGImageGetHeight(frozen);
         NSImage *image = [[NSImage alloc] initWithCGImage:frozen size:NSMakeSize((CGFloat)image_w, (CGFloat)image_h)];
 
+        // Collect normal on-screen windows (front-to-back from CGWindowList) in display-local
+        // points for click-to-capture and hover highlighting.
+        NSMutableArray<NSDictionary *> *candidates = [NSMutableArray array];
+        NSArray *window_info = CFBridgingRelease(CGWindowListCopyWindowInfo(
+            kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID));
+        CGRect display_bounds_for_windows = CGDisplayBounds(display_id);
+        for (NSDictionary *info in window_info) {
+            NSNumber *layer_num = info[(id)kCGWindowLayer];
+            if (layer_num == nil || layer_num.intValue != 0) {
+                continue;
+            }
+            NSNumber *wid = info[(id)kCGWindowNumber];
+            NSDictionary *bounds_dict = info[(id)kCGWindowBounds];
+            if (wid == nil || bounds_dict == nil) {
+                continue;
+            }
+            CGRect wb = CGRectZero;
+            if (!CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)bounds_dict, &wb)) {
+                continue;
+            }
+            if (wb.size.width < 8.0 || wb.size.height < 8.0) {
+                continue;
+            }
+            if (!CGRectIntersectsRect(wb, display_bounds_for_windows)) {
+                continue;
+            }
+            NSRect local = NSMakeRect(wb.origin.x - display_bounds_for_windows.origin.x,
+                                      wb.origin.y - display_bounds_for_windows.origin.y,
+                                      wb.size.width, wb.size.height);
+            NSString *app = info[(id)kCGWindowOwnerName];
+            if (![app isKindOfClass:NSString.class]) {
+                app = @"";
+            }
+            NSString *title = info[(id)kCGWindowName];
+            if (![title isKindOfClass:NSString.class]) {
+                title = @"";
+            }
+            [candidates addObject:@{
+                @"id" : wid,
+                @"app" : app,
+                @"title" : title,
+                @"rect" : [NSValue valueWithRect:local],
+            }];
+        }
+
         AgentshotPickerView *view = [[AgentshotPickerView alloc]
             initWithFrame:NSMakeRect(0.0, 0.0, screen.frame.size.width, screen.frame.size.height)];
         view.frozenImage = image;
         view.imagePixelSize = CGSizeMake((CGFloat)image_w, (CGFloat)image_h);
         view.hasSelection = NO;
+        view.candidateWindows = candidates;
 
         AgentshotPickerWindow *window = [[AgentshotPickerWindow alloc]
             initWithContentRect:screen.frame
@@ -2433,6 +2596,7 @@ void *shot_pick_region(uint32_t display_id, shot_pick_result *out_result, int32_
                                     NSWindowCollectionBehaviorStationary |
                                     NSWindowCollectionBehaviorFullScreenAuxiliary;
         window.contentView = view;
+        window.acceptsMouseMovedEvents = YES;
 
         [app activateIgnoringOtherApps:YES];
         [window makeKeyAndOrderFront:nil];
@@ -2454,15 +2618,52 @@ void *shot_pick_region(uint32_t display_id, shot_pick_result *out_result, int32_
                 }
             }
         }
-        BOOL confirmed = view.confirmed && view.hasSelection;
+        NSDictionary *clicked_window = view.clickedWindow;
+        BOOL rect_selected = view.hasSelection && clicked_window == nil;
+        BOOL confirmed = view.confirmed && (rect_selected || clicked_window != nil);
 
-        NSRect pixel_rect = confirmed ? [view selectionPixelRect] : NSZeroRect;
+        NSRect pixel_rect = rect_selected ? [view selectionPixelRect] : NSZeroRect;
         // Do not call -close here: under ARC a closed NSWindow can be released by AppKit while
         // the local strong reference still exists, which over-releases when this scope exits.
         [window orderOut:nil];
         [[NSCursor arrowCursor] set];
 
-        if (!confirmed || pixel_rect.size.width <= 0.0 || pixel_rect.size.height <= 0.0) {
+        if (!confirmed) {
+            CGImageRelease(frozen);
+            out_result->cancelled = 1;
+            return NULL;
+        }
+        if (clicked_window != nil) {
+            uint32_t window_id = [clicked_window[@"id"] unsignedIntValue];
+            NSRect local = [clicked_window[@"rect"] rectValue];
+            NSString *app_name = clicked_window[@"app"] ?: @"";
+            NSString *window_title = clicked_window[@"title"] ?: @"";
+            CGImageRelease(frozen);
+            CGRect db = CGDisplayBounds(display_id);
+            out_result->target_kind = 1;
+            out_result->window_id = window_id;
+            out_result->x = db.origin.x + local.origin.x;
+            out_result->y = db.origin.y + local.origin.y;
+            out_result->width = local.size.width;
+            out_result->height = local.size.height;
+            shot_copy(out_result->app, sizeof(out_result->app), app_name);
+            shot_copy(out_result->title, sizeof(out_result->title), window_title);
+            void *window_handle = shot_capture_window_image(window_id, 0u);
+            if (window_handle == NULL) {
+                return NULL;
+            }
+            shot_image *window_img = (shot_image *)window_handle;
+            int32_t edited = shot_edit_annotations(window_img, screen, save_copies != 0);
+            if (edited == 1) {
+                return window_img;
+            }
+            shot_image_free(window_img);
+            if (edited == 0) {
+                out_result->cancelled = 1;
+            }
+            return NULL;
+        }
+        if (pixel_rect.size.width <= 0.0 || pixel_rect.size.height <= 0.0) {
             CGImageRelease(frozen);
             out_result->cancelled = 1;
             return NULL;

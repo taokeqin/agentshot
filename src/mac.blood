@@ -43,7 +43,6 @@ pub struct OpenedImage {
     pub path: str,
 }
 
-@derive(Copy)
 pub struct PickOutcome {
     pub cancelled: bool,
     pub handle: Option<ImageHandle>,
@@ -51,6 +50,10 @@ pub struct PickOutcome {
     pub y: f64,
     pub width: f64,
     pub height: f64,
+    pub target_kind: i32,
+    pub window_id: u32,
+    pub app: str,
+    pub title: str,
 }
 
 // Layouts below mirror src/mac/agentshot_mac.m exactly. Do not reorder fields.
@@ -112,13 +115,16 @@ struct ShotOpenInfo {
 }
 
 @repr(C)
-@derive(Copy)
 struct ShotPickResult {
     cancelled: i32 = 0i32,
     x: f64 = 0.0,
     y: f64 = 0.0,
     width: f64 = 0.0,
     height: f64 = 0.0,
+    target_kind: i32 = 0i32,
+    window_id: u32 = 0u32,
+    app: [u8; 256] = [0u8; 256],
+    title: [u8; 512] = [0u8; 512],
 }
 
 @repr(C)
@@ -381,6 +387,10 @@ pub fn pick_region(display_id: u32, save_copies: bool) -> PickOutcome needs { Ma
             y: 0.0,
             width: 0.0,
             height: 0.0,
+            target_kind: 0i32,
+            window_id: 0u32,
+            app: "",
+            title: "",
         }
     }
     match raw {
@@ -391,6 +401,10 @@ pub fn pick_region(display_id: u32, save_copies: bool) -> PickOutcome needs { Ma
             y: info.y,
             width: info.width,
             height: info.height,
+            target_kind: info.target_kind,
+            window_id: info.window_id,
+            app: fixed_to_str(info.app),
+            title: fixed_to_str(info.title),
         },
         .None => fail last_mac_error(),
     }

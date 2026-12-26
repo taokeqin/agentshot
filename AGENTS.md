@@ -94,11 +94,17 @@ Interactive UI invariants (learned the hard way):
 - Double-click a text shape in Select mode opens `beginEditingExistingText:`: it pre-fills
   `textBuffer`, remembers `editingTextShape` (preview hides that shape while editing), and on
   Enter updates the existing shape's text; Esc (`cancelTextEditing`) restores without changes.
-- Text input is a custom in-view single-line editor driven by `keyDown` + `event.characters`
-  (and Cmd+V paste), NOT NSTextField. Reason: inside the picker's manual event loop when NSApp
-  is already running (menubar path), NSTextField's field editor/TSM fails to receive keys
-  ("IMKCFRunLoopWakeUpReliable" error); custom key handling works in both CLI and menubar paths.
-  Text editing shows an inline pill at the anchor and a hint line under the toolbar.
+- Text input is a custom in-view single-line editor conforming to `NSTextInputClient`,
+  NOT NSTextField. Reason: inside the picker's manual event loop when NSApp is already running
+  (menubar path), NSTextField's field editor misbehaves; a custom view works in both CLI and
+  menubar paths. In editing mode `keyDown` routes events through `interpretKeyEvents:` so the
+  system input context handles standard layouts and IME composition: `insertText:` appends to
+  `textBuffer`, `setMarkedText:` stores `markedText` (previewed with orange/yellow underline),
+  `unmarkText` / commit flushes marked text, `doCommandBySelector:` maps newline to commit,
+  cancel to cancel, delete to `deleteTextBackward`. Cmd+V paste is handled before
+  interpretKeyEvents. `firstRectForCharacterRange:` returns the caret rect in screen coordinates
+  for candidate-window placement. Text editing shows an inline pill at the anchor and a hint
+  line under the toolbar.
 - ScreenCaptureKit semaphore waits use `shot_wait_semaphore` with a 10s timeout; never restore
   unbounded `DISPATCH_TIME_FOREVER` waits.
 - The Carbon `kEventHotKeyPressed` callback must `dispatch_async` to the main queue before

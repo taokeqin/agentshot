@@ -1470,7 +1470,7 @@ static NSColor *shot_annotator_accent(void) {
     return shot_color_from_rgb(SHOT_DEFAULT_ACCENT_RGB);
 }
 
-@interface AgentshotAnnotatorView : NSView
+@interface AgentshotAnnotatorView : NSView <NSTextInputClient>
 @property (nonatomic, assign) void *imageHandle;
 @property (nonatomic, assign) NSInteger imageWidth;
 @property (nonatomic, assign) NSInteger imageHeight;
@@ -1488,6 +1488,7 @@ static NSColor *shot_annotator_accent(void) {
 @property (nonatomic, assign) NSPoint dragCurrentView;
 @property (nonatomic, assign) BOOL editingText;
 @property (nonatomic, strong) NSMutableString *textBuffer;
+@property (nonatomic, strong) NSMutableString *markedText;
 @property (nonatomic, assign) NSPoint textAnchorImage;
 @property (nonatomic, strong) AgentshotShape *selectedShape;
 @property (nonatomic, strong) AgentshotShape *editingTextShape;
@@ -1528,6 +1529,7 @@ static NSColor *shot_annotator_accent(void) {
     _dragging = NO;
     _editingText = NO;
     _textBuffer = nil;
+    _markedText = nil;
     _selectedShape = nil;
     _editingTextShape = nil;
     _moving = NO;
@@ -1958,7 +1960,7 @@ static NSColor *shot_annotator_accent(void) {
 
     NSString *hint;
     if (self.editingText) {
-        hint = @"Type label, Enter adds it  ·  Esc cancels  ·  ⌘V paste  ·  ⌫ delete";
+        hint = @"Type label (IME / ⌘V paste), Enter adds it  ·  Esc cancels  ·  ⌫ delete";
     } else if (self.tool == AgentshotToolRedact) {
         hint = @"Drag to redact  ·  Click a color to tint  ·  Click Pattern to cycle Solid / Stripes / Dots";
     } else if (self.tool == AgentshotToolSelect) {
@@ -2207,8 +2209,9 @@ static CGFloat shot_distance_to_segment(NSPoint p, NSPoint a, NSPoint b) {
     if (!self.editingText) {
         return;
     }
-    NSString *shown = self.textBuffer.length > 0 ? self.textBuffer : @"Type label…";
-    BOOL placeholder = self.textBuffer.length == 0;
+    NSString *display_text = [self editorDisplayText];
+    BOOL placeholder = display_text.length == 0;
+    NSString *shown = placeholder ? @"Type label…" : display_text;
     CGFloat font_px = fmax(14.0, fmin(28.0, self.fontSize * self.viewScale));
     NSFont *font = placeholder ? [NSFont systemFontOfSize:13.0]
                                : [NSFont systemFontOfSize:font_px weight:NSFontWeightMedium];
@@ -2217,7 +2220,18 @@ static CGFloat shot_distance_to_segment(NSPoint p, NSPoint a, NSPoint b) {
         NSForegroundColorAttributeName : placeholder
             ? [NSColor colorWithCalibratedWhite:1.0 alpha:0.65] : NSColor.whiteColor,
     };
-    NSSize text_size = [shown sizeWithAttributes:attrs];
+    NSMutableAttributedString *styled = [[NSMutableAttributedString alloc] initWithString:shown
+                                                                               attributes:attrs];
+    if (!placeholder && self.markedText.length > 0) {
+        NSRange marked_range = NSMakeRange(self.textBuffer.length, self.markedText.length);
+        if (NSMaxRange(marked_range) <= styled.length) {
+            [styled addAttributes:@{
+                NSUnderlineStyleAttributeName : @(NSUnderlineStyleSingle),
+                NSForegroundColorAttributeName : [NSColor colorWithSRGBRed:1.0 green:0.86 blue:0.35 alpha:1.0],
+            } range:marked_range];
+        }
+    }
+    NSSize text_size = [styled size];
     NSPoint anchor = [self viewPointFromImage:self.textAnchorImage];
     const CGFloat pad_x = 7.0;
     const CGFloat pad_y = 5.0;
@@ -2246,7 +2260,7 @@ static CGFloat shot_distance_to_segment(NSPoint p, NSPoint a, NSPoint b) {
         bg.lineWidth = 1.5;
         [bg stroke];
     }
-    [shown drawAtPoint:NSMakePoint(x + pad_x, y + pad_y) withAttributes:attrs];
+    [styled drawAtPoint:NSMakePoint(x + pad_x, y + pad_y)];
 }
 
 - (AgentshotShape *)cloneShape:(AgentshotShape *)shape {
@@ -2358,6 +2372,7 @@ static CGFloat shot_distance_to_segment(NSPoint p, NSPoint a, NSPoint b) {
     ip.y = fmax(0.0, fmin((CGFloat)self.imageHeight - 1.0, ip.y));
     self.textAnchorImage = ip;
     self.textBuffer = [NSMutableString string];
+    self.markedText = nil;
     self.editingTextShape = nil;
     self.editingText = YES;
     [self setNeedsDisplay:YES];
@@ -2369,14 +2384,15 @@ static CGFloat shot_distance_to_segment(NSPoint p, NSPoint a, NSPoint b) {
     self.moving = NO;
     self.textAnchorImage = shape.p1;
     self.textBuffer = [NSMutableString stringWithString:shape.text ?: @""];
+    self.markedText = nil;
     self.currentColorRGB = shape.colorRGB;
     self.editingText = YES;
     [self setNeedsDisplay:YES];
 }
 
-- (void)appendText:(NSString *)raw {
-    if (raw.length == 0 || self.textBuffer == nil) {
-        return;
+- (NSString *)sanitizedText:(NSString *)raw {
+    if (raw.length == 0) {
+        return @"";
     }
     NSMutableString *clean = [NSMutableString stringWithString:raw];
     [clean replaceOccurrencesOfString:@"\r\n" withString:@" " options:0 range:NSMakeRange(0, clean.length)];
@@ -2390,6 +2406,24 @@ static CGFloat shot_distance_to_segment(NSPoint p, NSPoint a, NSPoint b) {
             [filtered appendFormat:@"%C", c];
         }
     }
+    return filtered;
+}
+
+- (NSString *)editorDisplayText {
+    if (self.textBuffer == nil) {
+        return @"";
+    }
+    if (self.markedText.length > 0) {
+        return [self.textBuffer stringByAppendingString:self.markedText];
+    }
+    return self.textBuffer;
+}
+
+- (void)appendText:(NSString *)raw {
+    if (raw.length == 0 || self.textBuffer == nil) {
+        return;
+    }
+    NSString *filtered = [self sanitizedText:raw];
     if (filtered.length == 0) {
         return;
     }
@@ -2406,11 +2440,21 @@ static CGFloat shot_distance_to_segment(NSPoint p, NSPoint a, NSPoint b) {
 - (void)pasteText {
     NSString *pasted = [[NSPasteboard generalPasteboard] stringForType:NSPasteboardTypeString];
     if (pasted.length > 0) {
+        self.markedText = nil;
         [self appendText:pasted];
     }
 }
 
 - (void)deleteTextBackward {
+    if (self.markedText.length > 0) {
+        NSRange range = [self.markedText rangeOfComposedCharacterSequenceAtIndex:self.markedText.length - 1];
+        [self.markedText deleteCharactersInRange:range];
+        if (self.markedText.length == 0) {
+            self.markedText = nil;
+        }
+        [self setNeedsDisplay:YES];
+        return;
+    }
     if (self.textBuffer.length == 0) {
         NSBeep();
         return;
@@ -2423,6 +2467,11 @@ static CGFloat shot_distance_to_segment(NSPoint p, NSPoint a, NSPoint b) {
 - (void)commitTextEditing {
     if (!self.editingText) {
         return;
+    }
+    if (self.markedText.length > 0) {
+        NSString *marked = [self.markedText copy];
+        self.markedText = nil;
+        [self appendText:marked];
     }
     NSString *trimmed = [self.textBuffer
         stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
@@ -2457,26 +2506,147 @@ static CGFloat shot_distance_to_segment(NSPoint p, NSPoint a, NSPoint b) {
     self.editingTextShape = nil;
     self.editingText = NO;
     self.textBuffer = nil;
+    self.markedText = nil;
     [self setNeedsDisplay:YES];
+}
+
+- (void)insertText:(id)string replacementRange:(NSRange)replacementRange {
+    (void)replacementRange;
+    if (!self.editingText) {
+        return;
+    }
+    NSString *text = nil;
+    if ([string isKindOfClass:[NSAttributedString class]]) {
+        text = [(NSAttributedString *)string string];
+    } else if ([string isKindOfClass:[NSString class]]) {
+        text = (NSString *)string;
+    }
+    if (text.length == 0) {
+        return;
+    }
+    self.markedText = nil;
+    [self appendText:text];
+    [self setNeedsDisplay:YES];
+}
+
+- (void)setMarkedText:(id)string selectedRange:(NSRange)selectedRange replacementRange:(NSRange)replacementRange {
+    (void)selectedRange;
+    (void)replacementRange;
+    if (!self.editingText) {
+        return;
+    }
+    NSString *text = nil;
+    if ([string isKindOfClass:[NSAttributedString class]]) {
+        text = [(NSAttributedString *)string string];
+    } else if ([string isKindOfClass:[NSString class]]) {
+        text = (NSString *)string;
+    }
+    NSString *filtered = [self sanitizedText:text ?: @""];
+    self.markedText = filtered.length > 0 ? [filtered mutableCopy] : nil;
+    [self setNeedsDisplay:YES];
+}
+
+- (void)unmarkText {
+    if (self.markedText.length > 0) {
+        NSString *marked = [self.markedText copy];
+        self.markedText = nil;
+        [self appendText:marked];
+        [self setNeedsDisplay:YES];
+    }
+}
+
+- (BOOL)hasMarkedText {
+    return self.markedText.length > 0;
+}
+
+- (NSRange)markedRange {
+    if (self.markedText.length == 0 || self.textBuffer == nil) {
+        return NSMakeRange(NSNotFound, 0);
+    }
+    return NSMakeRange(self.textBuffer.length, self.markedText.length);
+}
+
+- (NSRange)selectedRange {
+    NSUInteger len = (self.textBuffer != nil ? self.textBuffer.length : 0) +
+                     (self.markedText != nil ? self.markedText.length : 0);
+    return NSMakeRange(len, 0);
+}
+
+- (NSAttributedString *)attributedSubstringForProposedRange:(NSRange)range actualRange:(NSRangePointer)actualRange {
+    NSString *full = [self editorDisplayText];
+    if (range.location == NSNotFound) {
+        return nil;
+    }
+    NSRange valid = NSIntersectionRange(range, NSMakeRange(0, full.length));
+    if (actualRange != NULL) {
+        *actualRange = valid;
+    }
+    if (valid.location == NSNotFound || valid.location >= full.length) {
+        return [[NSAttributedString alloc] initWithString:@""];
+    }
+    NSString *sub = [full substringWithRange:valid];
+    NSDictionary *attrs = @{NSFontAttributeName : [NSFont systemFontOfSize:13.0]};
+    return [[NSAttributedString alloc] initWithString:sub attributes:attrs];
+}
+
+- (NSArray<NSAttributedStringKey> *)validAttributesForMarkedText {
+    return @[];
+}
+
+- (NSRect)firstRectForCharacterRange:(NSRange)range actualRange:(NSRangePointer)actualRange {
+    NSString *full = [self editorDisplayText];
+    if (actualRange != NULL) {
+        *actualRange = NSMakeRange(0, full.length);
+    }
+    CGFloat font_px = fmax(14.0, fmin(28.0, self.fontSize * self.viewScale));
+    NSDictionary *attrs = @{
+        NSFontAttributeName : [NSFont systemFontOfSize:font_px weight:NSFontWeightMedium],
+    };
+    NSSize ts = [full sizeWithAttributes:attrs];
+    NSPoint anchor = [self viewPointFromImage:self.textAnchorImage];
+    NSPoint caret = NSMakePoint(anchor.x + ts.width + 2.0, anchor.y + 4.0);
+    NSRect local = NSMakeRect(caret.x, caret.y, 2.0, fmax(16.0, font_px + 6.0));
+    NSRect win_rect = [self convertRect:local toView:nil];
+    if (self.window != nil) {
+        return [self.window convertRectToScreen:win_rect];
+    }
+    return win_rect;
+}
+
+- (NSUInteger)characterIndexForPoint:(NSPoint)point {
+    (void)point;
+    return [self editorDisplayText].length;
+}
+
+- (NSInteger)windowLevel {
+    return self.window != nil ? (NSInteger)self.window.level : 0;
+}
+
+- (void)doCommandBySelector:(SEL)selector {
+    if (selector == @selector(insertNewline:) ||
+        selector == @selector(insertNewlineIgnoringFieldEditor:) ||
+        selector == @selector(insertParagraphSeparator:)) {
+        [self commitTextEditing];
+    } else if (selector == @selector(cancelOperation:)) {
+        [self cancelTextEditing];
+    } else if (selector == @selector(deleteBackward:) ||
+               selector == @selector(deleteBackwardByDecomposingPreviousCharacter:)) {
+        [self deleteTextBackward];
+    }
 }
 
 - (void)keyDown:(NSEvent *)event {
     unsigned short key = event.keyCode;
     NSUInteger mods = event.modifierFlags & NSEventModifierFlagDeviceIndependentFlagsMask;
     BOOL cmd = (mods & NSEventModifierFlagCommand) != 0;
-    BOOL ctrl = (mods & NSEventModifierFlagControl) != 0;
     if (self.editingText) {
         if (cmd && [[event.charactersIgnoringModifiers lowercaseString] isEqualToString:@"v"]) {
             [self pasteText];
-        } else if (key == 36u || key == 76u) {
-            [self commitTextEditing];
-        } else if (key == 53u) {
-            [self cancelTextEditing];
-        } else if (key == 51u || key == 117u) {
-            [self deleteTextBackward];
-        } else if (!cmd && !ctrl) {
-            [self appendText:event.characters];
+            return;
         }
+        // Route through the system input context so standard keyboard layouts and IME text
+        // composition (candidate window, marked text) work on the custom inline editor.
+        [self interpretKeyEvents:@[event]];
         return;
     }
     if (cmd && [[event.charactersIgnoringModifiers lowercaseString] isEqualToString:@"z"]) {

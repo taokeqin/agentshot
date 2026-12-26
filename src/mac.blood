@@ -1,0 +1,410 @@
+/// Raw C ABI and wrappers for the macOS bridge (`mac/agentshot_mac.m`).
+namespace agentshot;
+
+pub const MAC_OK: i32 = 0i32
+pub const MAC_ERR_PERMISSION: i32 = 1i32
+pub const MAC_ERR_NOT_FOUND: i32 = 2i32
+pub const MAC_ERR_CAPTURE: i32 = 3i32
+pub const MAC_ERR_INVALID_ARG: i32 = 4i32
+pub const MAC_ERR_INTERNAL: i32 = 5i32
+
+pub const CAPTURE_FLAG_CLIPBOARD: u32 = 1u32
+pub const CAPTURE_FLAG_CURSOR: u32 = 2u32
+
+pub struct MacError {
+    pub status: i32,
+    pub message: str,
+}
+
+pub struct Info {
+    pub os_version: str,
+    pub arch: str,
+    pub executable: str,
+    pub bundle_id: Option<str>,
+    pub bundled: bool,
+}
+
+pub struct CaptureData {
+    pub width: u64,
+    pub height: u64,
+    pub scale: f64,
+    pub path: str,
+    pub saved: bool,
+    pub clipboard: bool,
+}
+
+@derive(Copy)
+pub struct ImageHandle {
+    pub raw: std.ffi.MutPtr<()>,
+}
+
+pub struct OpenedImage {
+    pub handle: ImageHandle,
+    pub path: str,
+}
+
+@derive(Copy)
+pub struct PickOutcome {
+    pub cancelled: bool,
+    pub handle: Option<ImageHandle>,
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+// Layouts below mirror src/mac/agentshot_mac.m exactly. Do not reorder fields.
+
+@repr(C)
+struct ShotInfo {
+    os_version: [u8; 64] = [0u8; 64],
+    arch: [u8; 16] = [0u8; 16],
+    executable: [u8; 1024] = [0u8; 1024],
+    bundle_id: [u8; 256] = [0u8; 256],
+    bundled: i32 = 0i32,
+}
+
+@repr(C)
+struct ShotDisplay {
+    id: u32 = 0u32,
+    is_main: i32 = 0i32,
+    x: f64 = 0.0,
+    y: f64 = 0.0,
+    width: f64 = 0.0,
+    height: f64 = 0.0,
+    pixel_width: u32 = 0u32,
+    pixel_height: u32 = 0u32,
+    scale: f64 = 1.0,
+    rotation: i32 = 0i32,
+    name: [u8; 128] = [0u8; 128],
+}
+
+@repr(C)
+struct ShotWindow {
+    id: u32 = 0u32,
+    pid: i32 = 0i32,
+    layer: i32 = 0i32,
+    on_screen: i32 = 0i32,
+    x: f64 = 0.0,
+    y: f64 = 0.0,
+    width: f64 = 0.0,
+    height: f64 = 0.0,
+    alpha: f64 = 1.0,
+    app: [u8; 256] = [0u8; 256],
+    title: [u8; 512] = [0u8; 512],
+}
+
+@repr(C)
+struct ShotCapture {
+    width: i32 = 0i32,
+    height: i32 = 0i32,
+    scale: f64 = 1.0,
+    path: [u8; 1024] = [0u8; 1024],
+    clipboard: i32 = 0i32,
+    saved: i32 = 0i32,
+}
+
+@repr(C)
+struct ShotOpenInfo {
+    width: i32 = 0i32,
+    height: i32 = 0i32,
+    path: [u8; 1024] = [0u8; 1024],
+}
+
+@repr(C)
+@derive(Copy)
+struct ShotPickResult {
+    cancelled: i32 = 0i32,
+    x: f64 = 0.0,
+    y: f64 = 0.0,
+    width: f64 = 0.0,
+    height: f64 = 0.0,
+}
+
+@repr(C)
+struct ShotMenubarInfo {
+    directory: [u8; 1024] = [0u8; 1024],
+}
+
+extern service Mac {
+    fn shot_last_error() -> std.ffi.CStr = "shot_last_error"
+    fn shot_last_status() -> i32 = "shot_last_status"
+    fn shot_screen_capture_permission() -> i32 = "shot_screen_capture_permission"
+    fn shot_request_screen_capture() -> i32 = "shot_request_screen_capture"
+    fn shot_info_get(mut out: ShotInfo) -> i32 = "shot_info_get"
+    fn shot_displays_count() -> i64 = "shot_displays_count"
+    fn shot_display_at(index: i64, mut out: ShotDisplay) -> i32 = "shot_display_at"
+    fn shot_windows_count() -> i64 = "shot_windows_count"
+    fn shot_window_at(index: i64, mut out: ShotWindow) -> i32 = "shot_window_at"
+    fn shot_capture_display_image(display_id: u32, flags: u32) -> Option<std.ffi.MutPtr<()>> =
+        "shot_capture_display_image"
+    fn shot_capture_window_image(window_id: u32, flags: u32) -> Option<std.ffi.MutPtr<()>> =
+        "shot_capture_window_image"
+    fn shot_capture_rect_image(
+        x: f64,
+        y: f64,
+        width: f64,
+        height: f64,
+        flags: u32,
+    ) -> Option<std.ffi.MutPtr<()>> = "shot_capture_rect_image"
+    fn shot_image_open(path: [u8], mut out: ShotOpenInfo) -> Option<std.ffi.MutPtr<()>> =
+        "shot_image_open"
+    fn shot_image_redact(image: std.ffi.MutPtr<()>, x: f64, y: f64, width: f64, height: f64) -> i32 =
+        "shot_image_redact"
+    fn shot_image_box(image: std.ffi.MutPtr<()>, x: f64, y: f64, width: f64, height: f64) -> i32 =
+        "shot_image_box"
+    fn shot_image_arrow(
+        image: std.ffi.MutPtr<()>,
+        x1: f64,
+        y1: f64,
+        x2: f64,
+        y2: f64,
+    ) -> i32 = "shot_image_arrow"
+    fn shot_image_text(
+        image: std.ffi.MutPtr<()>,
+        x: f64,
+        y: f64,
+        text: [u8],
+        font_size: f64,
+    ) -> i32 = "shot_image_text"
+    fn shot_image_deliver(
+        image: std.ffi.MutPtr<()>,
+        flags: u32,
+        path: [u8],
+        mut out: ShotCapture,
+    ) -> i32 = "shot_image_deliver"
+    fn shot_image_free(image: std.ffi.MutPtr<()>) = "shot_image_free"
+    fn shot_pick_region(
+        display_id: u32,
+        mut out: ShotPickResult,
+        save_copies: i32,
+    ) -> Option<std.ffi.MutPtr<()>> = "shot_pick_region"
+    fn shot_menubar_init(directory: [u8], mut out: ShotMenubarInfo) -> i32 = "shot_menubar_init"
+    fn shot_menubar_run() -> i32 = "shot_menubar_run"
+}
+
+fn fixed_to_str(buf: [u8]) -> str {
+    let n = std.bytes.find_byte(buf, 0u64, buf.len, 0u8)
+    std.text.from_utf8_slice(buf[0u64..n]) ?? ""
+}
+
+fn opt_nonempty(text: str) -> Option<str> {
+    if text.len() == 0u64 { Option.None } else { Option.Some(text.clone()) }
+}
+
+fn last_mac_error() -> MacError needs { Mac } {
+    MacError {
+        status: Mac.shot_last_status(),
+        message: Mac.shot_last_error().to_str() ?? "",
+    }
+}
+
+pub fn permission_allowed() -> bool needs { Mac } {
+    Mac.shot_screen_capture_permission() != 0i32
+}
+
+pub fn request_permission() -> bool needs { Mac } {
+    Mac.shot_request_screen_capture() != 0i32
+}
+
+pub fn info() -> Info needs { Mac } fails { MacError } {
+    let raw = ShotInfo {}
+    let rc = Mac.shot_info_get(mut raw)
+    if rc != MAC_OK {
+        fail last_mac_error()
+    }
+    Info {
+        os_version: fixed_to_str(raw.os_version),
+        arch: fixed_to_str(raw.arch),
+        executable: fixed_to_str(raw.executable),
+        bundle_id: opt_nonempty(fixed_to_str(raw.bundle_id)),
+        bundled: raw.bundled != 0i32,
+    }
+}
+
+pub fn displays() -> Vec<Display> needs { Mac } fails { MacError } {
+    let count = Mac.shot_displays_count()
+    if count < 0i64 {
+        fail last_mac_error()
+    }
+    let n = count.to_u64()
+    let items = Vec.with_capacity<Display>(n)
+    let i: u64 = 0u64
+    while i < n {
+        let raw = ShotDisplay {}
+        let rc = Mac.shot_display_at(i.to_i64(), mut raw)
+        if rc != MAC_OK {
+            fail last_mac_error()
+        }
+        items.push(Display {
+            id: raw.id.to_u64(),
+            name: fixed_to_str(raw.name),
+            main: raw.is_main != 0i32,
+            x: raw.x,
+            y: raw.y,
+            width: raw.width,
+            height: raw.height,
+            pixel_width: raw.pixel_width.to_u64(),
+            pixel_height: raw.pixel_height.to_u64(),
+            scale: raw.scale,
+            rotation: raw.rotation.to_i64(),
+        })
+        i += 1u64
+    }
+    items
+}
+
+pub fn windows() -> Vec<Window> needs { Mac } fails { MacError } {
+    let count = Mac.shot_windows_count()
+    if count < 0i64 {
+        fail last_mac_error()
+    }
+    let n = count.to_u64()
+    let items = Vec.with_capacity<Window>(n)
+    let i: u64 = 0u64
+    while i < n {
+        let raw = ShotWindow {}
+        let rc = Mac.shot_window_at(i.to_i64(), mut raw)
+        if rc != MAC_OK {
+            fail last_mac_error()
+        }
+        items.push(Window {
+            id: raw.id.to_u64(),
+            app: fixed_to_str(raw.app),
+            title: fixed_to_str(raw.title),
+            pid: raw.pid.to_u64(),
+            layer: raw.layer.to_i64(),
+            on_screen: raw.on_screen != 0i32,
+            alpha: raw.alpha,
+            x: raw.x,
+            y: raw.y,
+            width: raw.width,
+            height: raw.height,
+        })
+        i += 1u64
+    }
+    items
+}
+
+pub fn capture_display_image(display_id: u32, cursor: bool) -> ImageHandle needs { Mac } fails { MacError } {
+    let flags = if cursor { CAPTURE_FLAG_CURSOR } else { 0u32 }
+    let raw = Mac.shot_capture_display_image(display_id, flags)
+    match raw {
+        .Some(ptr) => ImageHandle { raw: ptr },
+        .None => fail last_mac_error(),
+    }
+}
+
+pub fn capture_window_image(window_id: u32) -> ImageHandle needs { Mac } fails { MacError } {
+    let raw = Mac.shot_capture_window_image(window_id, 0u32)
+    match raw {
+        .Some(ptr) => ImageHandle { raw: ptr },
+        .None => fail last_mac_error(),
+    }
+}
+
+pub fn capture_rect_image(x: f64, y: f64, width: f64, height: f64) -> ImageHandle needs { Mac } fails { MacError } {
+    let raw = Mac.shot_capture_rect_image(x, y, width, height, 0u32)
+    match raw {
+        .Some(ptr) => ImageHandle { raw: ptr },
+        .None => fail last_mac_error(),
+    }
+}
+
+pub fn open_image(path: str) -> OpenedImage needs { Mac } fails { MacError } {
+    let info = ShotOpenInfo {}
+    let raw = Mac.shot_image_open(path, mut info)
+    match raw {
+        .Some(ptr) => OpenedImage { handle: ImageHandle { raw: ptr }, path: fixed_to_str(info.path) },
+        .None => fail last_mac_error(),
+    }
+}
+
+pub fn image_redact(handle: ImageHandle, x: f64, y: f64, width: f64, height: f64) needs { Mac } fails { MacError } {
+    let rc = Mac.shot_image_redact(handle.raw, x, y, width, height)
+    if rc != MAC_OK {
+        fail last_mac_error()
+    }
+}
+
+pub fn image_box(handle: ImageHandle, x: f64, y: f64, width: f64, height: f64) needs { Mac } fails { MacError } {
+    let rc = Mac.shot_image_box(handle.raw, x, y, width, height)
+    if rc != MAC_OK {
+        fail last_mac_error()
+    }
+}
+
+pub fn image_arrow(handle: ImageHandle, x1: f64, y1: f64, x2: f64, y2: f64) needs { Mac } fails { MacError } {
+    let rc = Mac.shot_image_arrow(handle.raw, x1, y1, x2, y2)
+    if rc != MAC_OK {
+        fail last_mac_error()
+    }
+}
+
+pub fn image_text(handle: ImageHandle, x: f64, y: f64, text: str, font_size: f64) needs { Mac } fails { MacError } {
+    let rc = Mac.shot_image_text(handle.raw, x, y, text, font_size)
+    if rc != MAC_OK {
+        fail last_mac_error()
+    }
+}
+
+pub fn deliver_image(handle: ImageHandle, clipboard: bool, out_path: str) -> CaptureData needs { Mac } fails { MacError } {
+    let flags = if clipboard { CAPTURE_FLAG_CLIPBOARD } else { 0u32 }
+    let raw = ShotCapture {}
+    let rc = Mac.shot_image_deliver(handle.raw, flags, out_path, mut raw)
+    if rc != MAC_OK {
+        fail last_mac_error()
+    }
+    CaptureData {
+        width: raw.width.to_u64(),
+        height: raw.height.to_u64(),
+        scale: raw.scale,
+        path: fixed_to_str(raw.path),
+        saved: raw.saved != 0i32,
+        clipboard: raw.clipboard != 0i32,
+    }
+}
+
+pub fn free_image(handle: ImageHandle) needs { Mac } {
+    Mac.shot_image_free(handle.raw)
+}
+
+pub fn pick_region(display_id: u32, save_copies: bool) -> PickOutcome needs { Mac } fails { MacError } {
+    let info = ShotPickResult {}
+    let flag: i32 = if save_copies { 1i32 } else { 0i32 }
+    let raw = Mac.shot_pick_region(display_id, mut info, flag)
+    if info.cancelled != 0i32 {
+        return PickOutcome {
+            cancelled: true,
+            handle: Option.None,
+            x: 0.0,
+            y: 0.0,
+            width: 0.0,
+            height: 0.0,
+        }
+    }
+    match raw {
+        .Some(ptr) => PickOutcome {
+            cancelled: false,
+            handle: Option.Some(ImageHandle { raw: ptr }),
+            x: info.x,
+            y: info.y,
+            width: info.width,
+            height: info.height,
+        },
+        .None => fail last_mac_error(),
+    }
+}
+
+pub fn menubar_init(directory: str) -> str needs { Mac } fails { MacError } {
+    let info = ShotMenubarInfo {}
+    let rc = Mac.shot_menubar_init(directory, mut info)
+    if rc != MAC_OK {
+        fail last_mac_error()
+    }
+    fixed_to_str(info.directory)
+}
+
+pub fn menubar_run() -> i32 needs { Mac } {
+    Mac.shot_menubar_run()
+}

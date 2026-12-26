@@ -1,0 +1,488 @@
+/// Pure argument-parsing helpers for agentshot. Kept free of macOS calls so they are unit-testable.
+namespace agentshot;
+
+@derive(Copy)
+pub struct RectArg {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+@derive(Copy)
+pub struct ArrowArg {
+    pub x1: f64,
+    pub y1: f64,
+    pub x2: f64,
+    pub y2: f64,
+}
+
+pub struct TextArg {
+    pub x: f64,
+    pub y: f64,
+    pub text: str,
+}
+
+/// Deterministic annotation list for one image. All coordinates are image pixels, origin top-left.
+/// Rendering order is boxes, arrows, text, then redactions last so opaque redaction always wins.
+pub struct Annotations {
+    pub redactions: Vec<RectArg> = [],
+    pub boxes: Vec<RectArg> = [],
+    pub arrows: Vec<ArrowArg> = [],
+    pub texts: Vec<TextArg> = [],
+    pub font_size: f64 = 32.0,
+}
+
+pub fn Annotations.is_empty(a: Annotations) -> bool {
+    a.redactions.len() == 0u64 && a.boxes.len() == 0u64 && a.arrows.len() == 0u64 && a.texts.len() == 0u64
+}
+
+pub fn Annotations.counts(a: Annotations) -> AnnotationCounts {
+    AnnotationCounts {
+        redact: a.redactions.len(),
+        box: a.boxes.len(),
+        arrow: a.arrows.len(),
+        text: a.texts.len(),
+    }
+}
+
+@derive(Copy)
+pub enum CaptureTarget {
+    DisplayMain,
+    DisplayId { id: u32 },
+    Window { id: u32 },
+    Rect { x: f64, y: f64, width: f64, height: f64 },
+}
+
+pub struct CaptureArgs {
+    pub target: CaptureTarget = .DisplayMain,
+    pub out: Option<str> = Option.None,
+    pub clipboard: bool = false,
+    pub cursor: bool = false,
+    pub annotations: Annotations = Annotations {},
+}
+
+pub struct AnnotateArgs {
+    pub input: Option<str> = Option.None,
+    pub out: Option<str> = Option.None,
+    pub clipboard: bool = false,
+    pub annotations: Annotations = Annotations {},
+}
+
+pub fn parse_u64_or(text: str, what: str) -> u64 fails { CliError } {
+    try {
+        std.num.parse_u64(text)?
+    } catch {
+        std.Malformed { .. } => fail CliError.usage("invalid ${what} '${text}': expected an integer"),
+        std.Overflow { .. } => fail CliError.usage("invalid ${what} '${text}': out of range"),
+    }
+}
+
+pub fn parse_positive_u32(text: str, what: str) -> u32 fails { CliError } {
+    let n = parse_u64_or(text, what)?
+    if n == 0u64 || n > 4_294_967_295u64 {
+        fail CliError.usage("invalid ${what} '${text}': expected an integer in 1..4294967295")
+    }
+    n.to_u32()
+}
+
+fn parse_f64_component(text: str, what: str) -> f64 fails { CliError } {
+    let f = try {
+        std.num.parse_f64(text)?
+    } catch {
+        std.Malformed { .. } => fail CliError.usage("invalid ${what} '${text}': expected a number"),
+    }
+    if !std.f64.is_finite(f) {
+        fail CliError.usage("invalid ${what} '${text}': expected a finite number")
+    }
+    f
+}
+
+pub fn parse_rect_arg_for(text: str, flag: str) -> RectArg fails { CliError } {
+    let parts = text.split(",")
+    if parts.len() != 4u64 {
+        fail CliError.usage("invalid ${flag} '${text}': expected x,y,width,height")
+    }
+    let x = parse_f64_component(parts[0u64].trim(), "${flag} x")?
+    let y = parse_f64_component(parts[1u64].trim(), "${flag} y")?
+    let width = parse_f64_component(parts[2u64].trim(), "${flag} width")?
+    let height = parse_f64_component(parts[3u64].trim(), "${flag} height")?
+    if width <= 0.0 || height <= 0.0 {
+        fail CliError.usage("invalid ${flag} '${text}': width and height must be greater than zero")
+    }
+    RectArg { x, y, width, height }
+}
+
+pub fn parse_rect_arg(text: str) -> RectArg fails { CliError } {
+    parse_rect_arg_for(text, "--rect")?
+}
+
+pub fn parse_arrow_arg(text: str) -> ArrowArg fails { CliError } {
+    let parts = text.split(",")
+    if parts.len() != 4u64 {
+        fail CliError.usage("invalid --arrow '${text}': expected x1,y1,x2,y2 in pixels")
+    }
+    let x1 = parse_f64_component(parts[0u64].trim(), "--arrow x1")?
+    let y1 = parse_f64_component(parts[1u64].trim(), "--arrow y1")?
+    let x2 = parse_f64_component(parts[2u64].trim(), "--arrow x2")?
+    let y2 = parse_f64_component(parts[3u64].trim(), "--arrow y2")?
+    if x1 == x2 && y1 == y2 {
+        fail CliError.usage("invalid --arrow '${text}': endpoints must differ")
+    }
+    ArrowArg { x1, y1, x2, y2 }
+}
+
+/// Parses `--text X,Y,TEXT`. The text keeps everything after the second comma verbatim, so
+/// commas and spaces inside the label are preserved.
+pub fn parse_text_arg(text: str) -> TextArg fails { CliError } {
+    let first: u64 = try {
+        text.find(",")?
+    } catch {
+        std.NotFound { .. } => fail CliError.usage("invalid --text '${text}': expected X,Y,TEXT"),
+    }
+    let rest = text[first + 1u64..]
+    let second_rel: u64 = try {
+        rest.find(",")?
+    } catch {
+        std.NotFound { .. } => fail CliError.usage("invalid --text '${text}': expected X,Y,TEXT"),
+    }
+    let x_part = text[0u64..first].trim()
+    let y_part = rest[0u64..second_rel].trim()
+    let content = rest[second_rel + 1u64..]
+    if content.len() == 0u64 {
+        fail CliError.usage("invalid --text '${text}': text content must not be empty")
+    }
+    if content.len() > 4096u64 {
+        fail CliError.usage("invalid --text: text content is too long (max 4096 bytes)")
+    }
+    if content.contains("\n") || content.contains("\r") {
+        fail CliError.usage("invalid --text: text content must be a single line")
+    }
+    let x = parse_f64_component(x_part, "--text x")?
+    let y = parse_f64_component(y_part, "--text y")?
+    TextArg { x, y, text: content.clone() }
+}
+
+fn parse_font_size(text: str) -> f64 fails { CliError } {
+    let size = parse_f64_component(text, "--font-size")?
+    if size <= 0.0 || size > 512.0 {
+        fail CliError.usage("invalid --font-size '${text}': expected a number in (0, 512]")
+    }
+    size
+}
+
+/// Case-insensitive substring match for --app / --title filters. Empty needle matches everything.
+pub fn contains_fold(haystack: str, needle: str) -> bool {
+    if needle.len() == 0u64 {
+        return true
+    }
+    std.text.contains(std.text.lower(haystack), std.text.lower(needle))
+}
+
+fn next_value(args: [str], i: u64, flag: str) -> str fails { CliError } {
+    if i + 1u64 >= args.len() {
+        fail CliError.usage("option ${flag} needs a value")
+    }
+    args[i + 1u64].clone()
+}
+
+pub fn parse_capture_args(args: [str]) -> CaptureArgs fails { CliError } {
+    let opts = CaptureArgs {}
+    let target_seen = false
+    let i: u64 = 0u64
+    while i < args.len() {
+        let a: str = args[i]
+        if a == "--json" {
+            i += 1u64
+        } else if a == "--clipboard" {
+            opts.clipboard = true
+            i += 1u64
+        } else if a == "--cursor" {
+            opts.cursor = true
+            i += 1u64
+        } else if a == "--full" {
+            if target_seen {
+                fail CliError.usage("capture accepts only one of --display, --window, --rect, --full")
+            }
+            opts.target = CaptureTarget.DisplayMain
+            target_seen = true
+            i += 1u64
+        } else if a == "--display" {
+            if target_seen {
+                fail CliError.usage("capture accepts only one of --display, --window, --rect, --full")
+            }
+            let v = next_value(args, i, "--display")?
+            if v == "main" {
+                opts.target = CaptureTarget.DisplayMain
+            } else {
+                let id = parse_positive_u32(v, "--display")?
+                opts.target = CaptureTarget.DisplayId { id }
+            }
+            target_seen = true
+            i += 2u64
+        } else if a == "--window" {
+            if target_seen {
+                fail CliError.usage("capture accepts only one of --display, --window, --rect, --full")
+            }
+            let v = next_value(args, i, "--window")?
+            let id = parse_positive_u32(v, "--window")?
+            opts.target = CaptureTarget.Window { id }
+            target_seen = true
+            i += 2u64
+        } else if a == "--rect" {
+            if target_seen {
+                fail CliError.usage("capture accepts only one of --display, --window, --rect, --full")
+            }
+            let v = next_value(args, i, "--rect")?
+            let r = parse_rect_arg(v)?
+            opts.target = CaptureTarget.Rect { x: r.x, y: r.y, width: r.width, height: r.height }
+            target_seen = true
+            i += 2u64
+        } else if a == "--out" {
+            if opts.out is .Some(_) {
+                fail CliError.usage("--out may only be given once")
+            }
+            let v = next_value(args, i, "--out")?
+            if v.len() == 0u64 {
+                fail CliError.usage("--out must not be empty")
+            }
+            opts.out = Option.Some(v)
+            i += 2u64
+        } else if a == "--redact" {
+            let r = parse_rect_arg_for(next_value(args, i, "--redact")?, "--redact")?
+            opts.annotations.redactions.push(r)
+            i += 2u64
+        } else if a == "--box" {
+            let r = parse_rect_arg_for(next_value(args, i, "--box")?, "--box")?
+            opts.annotations.boxes.push(r)
+            i += 2u64
+        } else if a == "--arrow" {
+            let arrow = parse_arrow_arg(next_value(args, i, "--arrow")?)?
+            opts.annotations.arrows.push(arrow)
+            i += 2u64
+        } else if a == "--text" {
+            let label = parse_text_arg(next_value(args, i, "--text")?)?
+            opts.annotations.texts.push(label)
+            i += 2u64
+        } else if a == "--font-size" {
+            opts.annotations.font_size = parse_font_size(next_value(args, i, "--font-size")?)?
+            i += 2u64
+        } else if a.starts_with("-") {
+            fail CliError.usage("unknown option '${a}' for capture")
+        } else {
+            fail CliError.usage("unexpected argument '${a}' for capture")
+        }
+    }
+    if opts.out is .None && !opts.clipboard {
+        fail CliError.usage("capture needs --out <path> or --clipboard")
+    }
+    opts
+}
+
+pub fn parse_annotate_args(args: [str]) -> AnnotateArgs fails { CliError } {
+    let opts = AnnotateArgs {}
+    let i: u64 = 0u64
+    while i < args.len() {
+        let a: str = args[i]
+        if a == "--json" {
+            i += 1u64
+        } else if a == "--clipboard" {
+            opts.clipboard = true
+            i += 1u64
+        } else if a == "--out" {
+            if opts.out is .Some(_) {
+                fail CliError.usage("--out may only be given once")
+            }
+            let v = next_value(args, i, "--out")?
+            if v.len() == 0u64 {
+                fail CliError.usage("--out must not be empty")
+            }
+            opts.out = Option.Some(v)
+            i += 2u64
+        } else if a == "--redact" {
+            let r = parse_rect_arg_for(next_value(args, i, "--redact")?, "--redact")?
+            opts.annotations.redactions.push(r)
+            i += 2u64
+        } else if a == "--box" {
+            let r = parse_rect_arg_for(next_value(args, i, "--box")?, "--box")?
+            opts.annotations.boxes.push(r)
+            i += 2u64
+        } else if a == "--arrow" {
+            let arrow = parse_arrow_arg(next_value(args, i, "--arrow")?)?
+            opts.annotations.arrows.push(arrow)
+            i += 2u64
+        } else if a == "--text" {
+            let label = parse_text_arg(next_value(args, i, "--text")?)?
+            opts.annotations.texts.push(label)
+            i += 2u64
+        } else if a == "--font-size" {
+            opts.annotations.font_size = parse_font_size(next_value(args, i, "--font-size")?)?
+            i += 2u64
+        } else if a.starts_with("-") {
+            fail CliError.usage("unknown option '${a}' for annotate")
+        } else {
+            if opts.input is .Some(_) {
+                fail CliError.usage("annotate accepts exactly one input image path")
+            }
+            opts.input = Option.Some(a.clone())
+            i += 1u64
+        }
+    }
+    if opts.input is .None {
+        fail CliError.usage("annotate needs an input image path")
+    }
+    if opts.out is .None && !opts.clipboard {
+        fail CliError.usage("annotate needs --out <path> or --clipboard")
+    }
+    if opts.annotations.is_empty() {
+        fail CliError.usage("annotate needs at least one of --redact, --box, --arrow, --text")
+    }
+    opts
+}
+
+pub struct WindowsArgs {
+    pub app: Option<str> = Option.None,
+    pub title: Option<str> = Option.None,
+    pub all_layers: bool = false,
+}
+
+pub fn parse_windows_args(args: [str]) -> WindowsArgs fails { CliError } {
+    let opts = WindowsArgs {}
+    let i: u64 = 0u64
+    while i < args.len() {
+        let a: str = args[i]
+        if a == "--json" {
+            i += 1u64
+        } else if a == "--all-layers" {
+            opts.all_layers = true
+            i += 1u64
+        } else if a == "--app" {
+            opts.app = Option.Some(next_value(args, i, "--app")?)
+            i += 2u64
+        } else if a == "--title" {
+            opts.title = Option.Some(next_value(args, i, "--title")?)
+            i += 2u64
+        } else if a.starts_with("-") {
+            fail CliError.usage("unknown option '${a}' for windows")
+        } else {
+            fail CliError.usage("unexpected argument '${a}' for windows")
+        }
+    }
+    opts
+}
+
+@derive(Copy)
+pub struct DoctorArgs {
+    pub request: bool = false,
+}
+
+pub fn parse_doctor_args(args: [str]) -> DoctorArgs fails { CliError } {
+    let opts = DoctorArgs {}
+    for a in args {
+        if a == "--json" {
+            // Output is always JSON; accepted for symmetry with agent tool calls.
+        } else if a == "--request" {
+            opts.request = true
+        } else if a.starts_with("-") {
+            fail CliError.usage("unknown option '${a}' for doctor")
+        } else {
+            fail CliError.usage("unexpected argument '${a}' for doctor")
+        }
+    }
+    opts
+}
+
+pub fn ensure_only_json(args: [str], command: str) fails { CliError } {
+    for a in args {
+        if a == "--json" {
+            // Output is always JSON.
+        } else if a.starts_with("-") {
+            fail CliError.usage("unknown option '${a}' for ${command}")
+        } else {
+            fail CliError.usage("unexpected argument '${a}' for ${command}")
+        }
+    }
+}
+
+pub struct PickArgs {
+    pub display: Option<u32> = Option.None,
+    pub out: Option<str> = Option.None,
+    pub clipboard: bool = false,
+}
+
+/// `pick` options. `display == None` means the main display.
+pub fn parse_pick_args(args: [str]) -> PickArgs fails { CliError } {
+    let opts = PickArgs {}
+    let display_seen = false
+    let i: u64 = 0u64
+    while i < args.len() {
+        let a: str = args[i]
+        if a == "--json" {
+            i += 1u64
+        } else if a == "--clipboard" {
+            opts.clipboard = true
+            i += 1u64
+        } else if a == "--out" {
+            if opts.out is .Some(_) {
+                fail CliError.usage("--out may only be given once")
+            }
+            let v = next_value(args, i, "--out")?
+            if v.len() == 0u64 {
+                fail CliError.usage("--out must not be empty")
+            }
+            opts.out = Option.Some(v)
+            i += 2u64
+        } else if a == "--display" {
+            if display_seen {
+                fail CliError.usage("--display may only be given once")
+            }
+            let v = next_value(args, i, "--display")?
+            display_seen = true
+            if v == "main" {
+                opts.display = Option.None
+            } else {
+                let id = parse_positive_u32(v, "--display")?
+                opts.display = Option.Some(id)
+            }
+            i += 2u64
+        } else if a.starts_with("-") {
+            fail CliError.usage("unknown option '${a}' for pick")
+        } else {
+            fail CliError.usage("unexpected argument '${a}' for pick")
+        }
+    }
+    if opts.out is .None && !opts.clipboard {
+        fail CliError.usage("pick needs --out <path> or --clipboard")
+    }
+    opts
+}
+
+pub struct MenubarArgs {
+    pub directory: Option<str> = Option.None,
+}
+
+pub fn parse_menubar_args(args: [str]) -> MenubarArgs fails { CliError } {
+    let opts = MenubarArgs {}
+    let i: u64 = 0u64
+    while i < args.len() {
+        let a: str = args[i]
+        if a == "--json" {
+            i += 1u64
+        } else if a == "--dir" {
+            if opts.directory is .Some(_) {
+                fail CliError.usage("--dir may only be given once")
+            }
+            let v = next_value(args, i, "--dir")?
+            if v.len() == 0u64 {
+                fail CliError.usage("--dir must not be empty")
+            }
+            opts.directory = Option.Some(v)
+            i += 2u64
+        } else if a.starts_with("-") {
+            fail CliError.usage("unknown option '${a}' for menubar")
+        } else {
+            fail CliError.usage("unexpected argument '${a}' for menubar")
+        }
+    }
+    opts
+}

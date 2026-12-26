@@ -1,0 +1,15 @@
+Package {
+    name: "agentshot"
+    version: "0.3.7"
+    src: "src"
+    entry: "agentshot.main"
+    ffi: Ffi {
+        symbols: ["shot_*"]
+        macos: Link {
+            c_sources: ["src/mac/agentshot_mac.m"]
+            include_dirs: ["src/mac"]
+            c_flags: ["-fobjc-arc"]
+            frameworks: ["Foundation", "AppKit", "CoreGraphics", "CoreText", "ImageIO", "ScreenCaptureKit", "Carbon"]
+        }
+    }
+}

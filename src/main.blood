@@ -1,0 +1,417 @@
+/// `agentshot`: an agent-first macOS screenshot CLI. Every command writes one JSON object to
+/// stdout; exit codes are 0 ok, 2 usage, 3 permission denied, 4 not found, 5 capture failed,
+/// 6 cancelled.
+namespace agentshot;
+
+pub const VERSION_LINE: str = "agentshot ${VERSION_TRIPLE}";
+
+pub const HELP: str = "agentshot - agent-first macOS screenshot CLI\n\nUsage: agentshot <command> [options]\n\nCommands:\n  doctor [--request]         Report OS, architecture, permission state; --request asks macOS\n  displays                   List active displays with id, bounds (points), pixel size, scale\n  windows [--app TEXT] [--title TEXT] [--all-layers]\n                             List visible windows front-to-back (layer 0 by default)\n  capture [target] [options] Take a screenshot, optionally annotate, write PNG and/or clipboard\n  annotate <input> [options] Draw annotations on an existing image and write PNG/clipboard\n  pick [options]             Interactive region picker + annotation editor (human in the loop)\n  menubar [--dir PATH]       Run a menu bar agent: ⌘⇧2 region capture + full-screen capture\n  help                       Show this help\n  version                    Show the version\n\nCapture targets (at most one; default: main display):\n  --full                     Main display\n  --display <main|ID>        A display from `agentshot displays`\n  --window <ID>              A window from `agentshot windows`\n  --rect X,Y,W,H             Global screen region in points (top-left origin)\n\nCapture options:\n  --out <path>               Write a PNG to this path\n  --clipboard                Put the PNG on the macOS pasteboard\n  --cursor                   Include the mouse pointer (display and rect captures)\n  --json                     Accepted on every command; output is always JSON\n\nAnnotations (repeatable; coordinates in IMAGE PIXELS, origin top-left):\n  --redact X,Y,W,H           Opaque black solid rectangle; always applied last\n  --box X,Y,W,H              Red outline rectangle (4 px stroke)\n  --arrow X1,Y1,X2,Y2        Red arrow from (x1,y1) pointing at (x2,y2)\n  --text X,Y,TEXT            Solid red text, no outline; (x,y) is the top-left corner\n  --font-size <px>           Text size in pixels in (0, 512]; default 32\n\nAnnotate options:\n  --out <path>               Write the annotated PNG to this path\n  --clipboard                Put the annotated PNG on the pasteboard\n  The same --redact/--box/--arrow/--text/--font-size flags as capture\n\nPick options:\n  --display <main|ID>        Display to freeze for selection (default: main)\n  --out <path>               Write the annotated selection as PNG\n  --clipboard                Put the annotated PNG on the pasteboard\n  Drag to select; releasing opens the annotation editor with bottom toolbar buttons:\n    Select / Box / Arrow / Redact / Text | Undo / Save / Cancel\n    Select: hand cursor, click an annotation then drag to move; Delete removes it\n    Select + double-click a text label to edit its wording (Enter commits, Esc cancels)\n    Color swatches above the toolbar recolor Box, Arrow and Text (Redact stays black);\n    clicking a swatch while typing recolors the label being typed. Text is solid, no outline\n    Save & Copy (menubar / pick --clipboard) writes the PNG and copies it to the clipboard\n    Shortcuts: V Select, B A R T tools, Delete undo, Enter save, Esc cancel (exit 6)\n\nMenubar options:\n  --dir <path>               Save directory (default: ~/Pictures/agentshot)\n  Global hotkey ⌘⇧2 opens the region picker; the menu has full-screen capture and Reveal Last Screenshot.\n  Both paths open the annotation editor; saving writes a timestamped PNG and copies it to the clipboard.\n\nOutput:\n  stdout is always one JSON object: {\"ok\":true,...} or {\"ok\":false,\"error\":{...}}\n  Capture width/height are image pixels; --rect and window/display bounds are points.\n  Annotation coordinates are image pixels, matching capture width/height.\n\nExamples:\n  agentshot doctor --json\n  agentshot windows --app Safari --json\n  agentshot capture --window 4231 --out /tmp/a.png --json\n  agentshot capture --rect 100,80,900,600 --redact 40,40,300,80 --out /tmp/a.png --json\n  agentshot annotate /tmp/a.png --redact 40,40,300,80 --arrow 200,300,100,100 --out /tmp/b.png --json\n  agentshot pick --out /tmp/picked.png --json\n  agentshot menubar --dir ~/Pictures/agentshot\n  agentshot menubar --dir ~/Pictures/agentshot\n";
+
+pub fn emit_json<T: std.Json>(value: T) needs { std.sys.Stdio } {
+    write_line(std.json.encode<T>(value))
+}
+
+pub fn write_line(text: str) needs { std.sys.Stdio } {
+    std.sys.Stdio.write_out(text) ?? ()
+    std.sys.Stdio.write_out("\n") ?? ()
+}
+
+pub fn map_mac_error(e: MacError) -> CliError {
+    let code: str = if e.status == MAC_ERR_PERMISSION {
+        "permission_denied"
+    } else if e.status == MAC_ERR_NOT_FOUND {
+        "not_found"
+    } else if e.status == MAC_ERR_CAPTURE {
+        "capture_failed"
+    } else if e.status == MAC_ERR_INVALID_ARG {
+        "usage"
+    } else {
+        "internal_error"
+    }
+    CliError { code, message: e.message.clone() }
+}
+
+pub fn report_error(command: str, e: CliError) -> u8 needs { std.sys.Stdio } {
+    let exit = cli_exit_code(e.code)
+    let response = ErrorResponse {
+        ok: false,
+        command: command.clone(),
+        error: ErrorDetail { code: e.code.clone(), message: e.message.clone() },
+    }
+    emit_json(response)
+    exit
+}
+
+fn file_sha256(saved: bool, path: str) -> Option<str> needs { std.sys.Fs } {
+    if !saved {
+        return Option.None
+    }
+    try {
+        let bytes = std.sys.Fs.read(path)?
+        Option.Some(std.enc.hex_32(std.crypto.sha256(bytes.view_of())))
+    } catch {
+        std.sys.IoError { .. } => Option.None,
+    }
+}
+
+/// Applies annotations in the documented deterministic order: boxes, arrows, text, redactions.
+/// Redactions are opaque and last so no annotation can expose or soften hidden content.
+fn apply_annotations(handle: ImageHandle, annotations: Annotations) -> AnnotationCounts needs { Mac } fails { CliError } {
+    let counts = annotations.counts()
+    let font_size = annotations.font_size
+    for r in annotations.boxes {
+        try { image_box(handle, r.x, r.y, r.width, r.height)? } catch { e => fail map_mac_error(e) }
+    }
+    for a in annotations.arrows {
+        try { image_arrow(handle, a.x1, a.y1, a.x2, a.y2)? } catch { e => fail map_mac_error(e) }
+    }
+    for t in annotations.texts {
+        try { image_text(handle, t.x, t.y, t.text, font_size)? } catch { e => fail map_mac_error(e) }
+    }
+    for r in annotations.redactions {
+        try { image_redact(handle, r.x, r.y, r.width, r.height)? } catch { e => fail map_mac_error(e) }
+    }
+    counts
+}
+
+fn run_doctor(args: [str]) -> u8 needs { std.sys.Stdio, Mac } fails { CliError } {
+    let opts = parse_doctor_args(args)?
+    if opts.request {
+        let _ = request_permission()
+    }
+    let allowed = permission_allowed()
+    let info = try { info()? } catch { e => fail map_mac_error(e) }
+    let hint: Option<str> = if allowed {
+        Option.None
+    } else {
+        Option.Some("Grant Screen Recording to the host app (Terminal or agentshot.app) in System Settings > Privacy & Security > Screen Recording, then run `agentshot doctor` again.")
+    }
+    let response = DoctorResponse {
+        os_version: info.os_version,
+        arch: info.arch,
+        executable: info.executable,
+        bundle_id: info.bundle_id,
+        bundled: info.bundled,
+        screen_recording: allowed,
+        hint,
+    }
+    emit_json(response)
+    0u8
+}
+
+fn run_displays(args: [str]) -> u8 needs { std.sys.Stdio, Mac } fails { CliError } {
+    ensure_only_json(args, "displays")?
+    let items = try { displays()? } catch { e => fail map_mac_error(e) }
+    emit_json(DisplaysResponse { displays: items })
+    0u8
+}
+
+fn run_windows(args: [str]) -> u8 needs { std.sys.Stdio, Mac } fails { CliError } {
+    let opts = parse_windows_args(args)?
+    let all_layers = opts.all_layers
+    let app_filter: str = opts.app ?? ""
+    let title_filter: str = opts.title ?? ""
+    let all = try { windows()? } catch { e => fail map_mac_error(e) }
+    let allowed = permission_allowed()
+    let filtered: Vec<Window> = Vec.new<Window>()
+    for w in move all {
+        if w.width <= 0.0 || w.height <= 0.0 || w.alpha <= 0.0 {
+            continue
+        }
+        if !all_layers && w.layer != 0i64 {
+            continue
+        }
+        if !contains_fold(w.app, app_filter) || !contains_fold(w.title, title_filter) {
+            continue
+        }
+        filtered.push(move w)
+    }
+    emit_json(WindowsResponse { screen_recording: allowed, windows: filtered })
+    0u8
+}
+
+fn run_capture(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, Mac } fails { CliError } {
+    let opts = parse_capture_args(args)?
+    let cursor = opts.cursor
+    let want_clipboard = opts.clipboard
+    let out_path: str = opts.out ?? ""
+    let annotations = opts.annotations
+
+    let target = Target {}
+    let handle: ImageHandle = match opts.target {
+        .DisplayMain => {
+            let items = try { displays()? } catch { e => fail map_mac_error(e) }
+            let found = false
+            let display_id: u64 = 0u64
+            let display_name: str = ""
+            for d in items {
+                if d.main {
+                    display_id = d.id
+                    display_name = d.name.clone()
+                    found = true
+                    break
+                }
+            }
+            if !found {
+                fail CliError.not_found("no main display reported by macOS")
+            }
+            target = Target {
+                kind: "display",
+                display_id: Option.Some(display_id),
+                display: Option.Some(display_name),
+            }
+            try { capture_display_image(display_id.to_u32(), cursor)? } catch { e => fail map_mac_error(e) }
+        },
+        .DisplayId { id } => {
+            let items = try { displays()? } catch { e => fail map_mac_error(e) }
+            let found = false
+            let display_name: str = ""
+            for d in items {
+                if d.id == id.to_u64() {
+                    display_name = d.name.clone()
+                    found = true
+                    break
+                }
+            }
+            if !found {
+                fail CliError.not_found("display ${id} was not found; run `agentshot displays`")
+            }
+            target = Target {
+                kind: "display",
+                display_id: Option.Some(id.to_u64()),
+                display: Option.Some(display_name),
+            }
+            try { capture_display_image(id, cursor)? } catch { e => fail map_mac_error(e) }
+        },
+        .Window { id } => {
+            let items = try { windows()? } catch { e => fail map_mac_error(e) }
+            let found = false
+            let app_name: str = ""
+            let window_title: str = ""
+            for w in items {
+                if w.id == id.to_u64() && w.width > 0.0 && w.height > 0.0 {
+                    app_name = w.app.clone()
+                    window_title = w.title.clone()
+                    found = true
+                    break
+                }
+            }
+            if !found {
+                fail CliError.not_found("window ${id} was not found on screen; run `agentshot windows`")
+            }
+            target = Target {
+                kind: "window",
+                window_id: Option.Some(id.to_u64()),
+                app: Option.Some(app_name),
+                title: Option.Some(window_title),
+            }
+            try { capture_window_image(id)? } catch { e => fail map_mac_error(e) }
+        },
+        .Rect { x, y, width, height } => {
+            target = Target {
+                kind: "rect",
+                x: Option.Some(x),
+                y: Option.Some(y),
+                width: Option.Some(width),
+                height: Option.Some(height),
+            }
+            try { capture_rect_image(x, y, width, height)? } catch { e => fail map_mac_error(e) }
+        },
+    }
+    defer free_image(handle)
+
+    let counts = apply_annotations(handle, annotations)?
+    let data: CaptureData = try { deliver_image(handle, want_clipboard, out_path)? } catch { e => fail map_mac_error(e) }
+    let hash = file_sha256(data.saved, data.path)
+    let path: Option<str> = if data.saved { Option.Some(data.path.clone()) } else { Option.None }
+    let annotation_counts: Option<AnnotationCounts> = if counts.redact + counts.box + counts.arrow + counts.text == 0u64 {
+        Option.None
+    } else {
+        Option.Some(counts)
+    }
+    let response = CaptureResponse {
+        target,
+        path,
+        width: data.width,
+        height: data.height,
+        scale: data.scale,
+        clipboard: data.clipboard,
+        sha256: hash,
+        annotations: annotation_counts,
+    }
+    emit_json(response)
+    0u8
+}
+
+fn run_annotate(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, Mac } fails { CliError } {
+    let opts = parse_annotate_args(args)?
+    let input_path: str = opts.input ?? ""
+    let want_clipboard = opts.clipboard
+    let out_path: str = opts.out ?? ""
+    let annotations = opts.annotations
+
+    let opened = try { open_image(input_path)? } catch { e => fail map_mac_error(e) }
+    let handle = opened.handle
+    let input_abs: str = opened.path
+    defer free_image(handle)
+
+    let counts = apply_annotations(handle, annotations)?
+    let data: CaptureData = try { deliver_image(handle, want_clipboard, out_path)? } catch { e => fail map_mac_error(e) }
+    let hash = file_sha256(data.saved, data.path)
+    let path: Option<str> = if data.saved { Option.Some(data.path.clone()) } else { Option.None }
+    let response = AnnotateResponse {
+        input: input_abs,
+        path,
+        width: data.width,
+        height: data.height,
+        clipboard: data.clipboard,
+        sha256: hash,
+        annotations: counts,
+    }
+    emit_json(response)
+    0u8
+}
+
+fn run_pick(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, Mac } fails { CliError } {
+    let opts = parse_pick_args(args)?
+    let out_path: str = opts.out ?? ""
+    let want_clipboard = opts.clipboard
+
+    let items = try { displays()? } catch { e => fail map_mac_error(e) }
+    let found = false
+    let display_id: u32 = 0u32
+    match opts.display {
+        .Some(id) => {
+            for d in items {
+                if d.id == id.to_u64() {
+                    found = true
+                    break
+                }
+            }
+            if !found {
+                fail CliError.not_found("display ${id} was not found; run `agentshot displays`")
+            }
+            display_id = id
+        },
+        .None => {
+            let main_id: u64 = 0u64
+            for d in items {
+                if d.main {
+                    main_id = d.id
+                    found = true
+                    break
+                }
+            }
+            if !found {
+                fail CliError.not_found("no main display reported by macOS")
+            }
+            display_id = main_id.to_u32()
+        },
+    }
+
+    let outcome = try { pick_region(display_id, want_clipboard)? } catch { e => fail map_mac_error(e) }
+    if outcome.cancelled {
+        fail CliError.cancelled("selection cancelled by user")
+    }
+    let handle: ImageHandle = match outcome.handle {
+        .Some(h) => h,
+        .None => fail CliError.cancelled("selection cancelled by user"),
+    }
+    defer free_image(handle)
+
+    let data: CaptureData = try { deliver_image(handle, want_clipboard, out_path)? } catch { e => fail map_mac_error(e) }
+    let hash = file_sha256(data.saved, data.path)
+    let path: Option<str> = if data.saved { Option.Some(data.path.clone()) } else { Option.None }
+    let response = CaptureResponse {
+        command: "pick",
+        target: Target {
+            kind: "rect",
+            x: Option.Some(outcome.x),
+            y: Option.Some(outcome.y),
+            width: Option.Some(outcome.width),
+            height: Option.Some(outcome.height),
+        },
+        path,
+        width: data.width,
+        height: data.height,
+        scale: data.scale,
+        clipboard: data.clipboard,
+        sha256: hash,
+        annotations: Option.None,
+    }
+    emit_json(response)
+    0u8
+}
+
+fn run_menubar(args: [str]) -> u8 needs { std.sys.Stdio, Mac } fails { CliError } {
+    let opts = parse_menubar_args(args)?
+    let directory_arg: str = opts.directory ?? ""
+    let directory = try { menubar_init(directory_arg)? } catch { e => fail map_mac_error(e) }
+    emit_json(MenubarResponse { directory, hotkey: "cmd+shift+2" })
+    let _ = menubar_run()
+    0u8
+}
+
+fn execute(command: str, args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, Mac } fails { CliError } {
+    if command == "doctor" {
+        run_doctor(args)?
+    } else if command == "displays" {
+        run_displays(args)?
+    } else if command == "windows" {
+        run_windows(args)?
+    } else if command == "capture" {
+        run_capture(args)?
+    } else if command == "annotate" {
+        run_annotate(args)?
+    } else if command == "pick" {
+        run_pick(args)?
+    } else if command == "menubar" {
+        run_menubar(args)?
+    } else if command == "help" {
+        write_line(HELP)
+        0u8
+    } else if command == "version" {
+        write_line(VERSION_LINE)
+        0u8
+    } else {
+        fail CliError.usage("unknown command '${command}'; run `agentshot help`")
+    }
+}
+
+fn run_cli() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, Mac } {
+    let args = std.os.args()
+    if args.len() == 0u64 {
+        write_line(HELP)
+        return 2u8
+    }
+    if args[0u64] == "help" || args[0u64] == "--help" || args[0u64] == "-h" {
+        write_line(HELP)
+        return 0u8
+    }
+    if args[0u64] == "version" || args[0u64] == "--version" || args[0u64] == "-V" {
+        write_line(VERSION_LINE)
+        return 0u8
+    }
+    let command: str = args[0u64]
+    let wants_help = false
+    for a in args[1u64..args.len()] {
+        if a == "--help" || a == "-h" {
+            wants_help = true
+        }
+    }
+    if wants_help {
+        write_line(HELP)
+        return 0u8
+    }
+    try {
+        execute(command, args[1u64..args.len()])?
+    } catch {
+        e => report_error(command, e),
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, Mac } {
+        run_cli()
+    }
+}

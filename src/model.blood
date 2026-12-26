@@ -1,0 +1,197 @@
+/// Public data model and JSON wire shapes for agentshot.
+///
+/// Every command prints exactly one JSON object to stdout. Field names and shapes here are the
+/// stable machine interface; keep additions backward compatible.
+namespace agentshot;
+
+pub const VERSION_TRIPLE: str = "0.3.7"
+pub const MIN_MACOS: str = "15.2"
+
+/// A command-line failure that the top-level dispatcher turns into an error JSON object.
+pub struct CliError {
+    pub code: str,
+    pub message: str,
+}
+
+pub fn CliError.usage(message: str) -> CliError {
+    CliError { code: "usage", message: message.clone() }
+}
+
+pub fn CliError.permission(message: str) -> CliError {
+    CliError { code: "permission_denied", message: message.clone() }
+}
+
+pub fn CliError.not_found(message: str) -> CliError {
+    CliError { code: "not_found", message: message.clone() }
+}
+
+pub fn CliError.capture(message: str) -> CliError {
+    CliError { code: "capture_failed", message: message.clone() }
+}
+
+pub fn CliError.internal(message: str) -> CliError {
+    CliError { code: "internal_error", message: message.clone() }
+}
+
+pub fn CliError.cancelled(message: str) -> CliError {
+    CliError { code: "cancelled", message: message.clone() }
+}
+
+/// Exit code for a CLI error code: 0 ok, 2 usage, 3 permission, 4 not found, 5 capture,
+/// 6 cancelled, else 1.
+pub fn cli_exit_code(code: str) -> u8 {
+    if code == "usage" {
+        2u8
+    } else if code == "permission_denied" {
+        3u8
+    } else if code == "not_found" {
+        4u8
+    } else if code == "capture_failed" {
+        5u8
+    } else if code == "cancelled" {
+        6u8
+    } else {
+        1u8
+    }
+}
+
+@derive(std.Json)
+pub struct ErrorDetail {
+    pub code: str,
+    pub message: str,
+}
+
+@derive(std.Json)
+pub struct ErrorResponse {
+    pub ok: bool = false,
+    pub command: str = "",
+    pub error: ErrorDetail,
+}
+
+@derive(std.Json)
+pub struct DoctorResponse {
+    pub ok: bool = true,
+    pub command: str = "doctor",
+    pub version: str = VERSION_TRIPLE,
+    pub os_version: str = "",
+    pub arch: str = "",
+    pub screen_recording: bool = false,
+    pub bundled: bool = false,
+    pub executable: str = "",
+    @std.Json(omit_empty: true) pub bundle_id: Option<str> = Option.None,
+    pub min_macos: str = MIN_MACOS,
+    @std.Json(omit_empty: true) pub hint: Option<str> = Option.None,
+}
+
+@derive(std.Json)
+pub struct Display {
+    pub id: u64 = 0,
+    pub name: str = "",
+    pub main: bool = false,
+    pub x: f64 = 0.0,
+    pub y: f64 = 0.0,
+    pub width: f64 = 0.0,
+    pub height: f64 = 0.0,
+    pub pixel_width: u64 = 0,
+    pub pixel_height: u64 = 0,
+    pub scale: f64 = 1.0,
+    pub rotation: i64 = 0,
+}
+
+@derive(std.Json)
+pub struct DisplaysResponse {
+    pub ok: bool = true,
+    pub command: str = "displays",
+    pub displays: Vec<Display>,
+}
+
+/// One window in front-to-back order as reported by CoreGraphics. Coordinates are in points
+/// with the origin at the top-left of the main display.
+@derive(std.Json)
+pub struct Window {
+    pub id: u64 = 0,
+    pub app: str = "",
+    pub title: str = "",
+    pub pid: u64 = 0,
+    pub layer: i64 = 0,
+    pub on_screen: bool = false,
+    pub alpha: f64 = 1.0,
+    pub x: f64 = 0.0,
+    pub y: f64 = 0.0,
+    pub width: f64 = 0.0,
+    pub height: f64 = 0.0,
+}
+
+@derive(std.Json)
+pub struct WindowsResponse {
+    pub ok: bool = true,
+    pub command: str = "windows",
+    pub screen_recording: bool = false,
+    pub windows: Vec<Window>,
+}
+
+/// The capture target echoed in the response. Unused fields are omitted from JSON.
+@derive(std.Json)
+pub struct Target {
+    pub kind: str = "",
+    @std.Json(omit_empty: true) pub display_id: Option<u64> = Option.None,
+    @std.Json(omit_empty: true) pub display: Option<str> = Option.None,
+    @std.Json(omit_empty: true) pub window_id: Option<u64> = Option.None,
+    @std.Json(omit_empty: true) pub app: Option<str> = Option.None,
+    @std.Json(omit_empty: true) pub title: Option<str> = Option.None,
+    @std.Json(omit_empty: true) pub x: Option<f64> = Option.None,
+    @std.Json(omit_empty: true) pub y: Option<f64> = Option.None,
+    @std.Json(omit_empty: true) pub width: Option<f64> = Option.None,
+    @std.Json(omit_empty: true) pub height: Option<f64> = Option.None,
+}
+
+/// Counts of applied annotations, keyed by shape kind.
+@derive(Copy, std.Json)
+pub struct AnnotationCounts {
+    pub redact: u64 = 0,
+    pub box: u64 = 0,
+    pub arrow: u64 = 0,
+    pub text: u64 = 0,
+}
+
+/// `width`/`height` are image pixels. `scale` is image pixels per captured point.
+@derive(std.Json)
+pub struct CaptureResponse {
+    pub ok: bool = true,
+    pub command: str = "capture",
+    pub target: Target,
+    @std.Json(omit_empty: true) pub path: Option<str> = Option.None,
+    pub width: u64 = 0,
+    pub height: u64 = 0,
+    pub scale: f64 = 1.0,
+    pub format: str = "png",
+    pub clipboard: bool = false,
+    @std.Json(omit_empty: true) pub sha256: Option<str> = Option.None,
+    @std.Json(omit_empty: true) pub annotations: Option<AnnotationCounts> = Option.None,
+}
+
+/// Response for `menubar` after the status item and global hotkey are installed. The process
+/// keeps running until the user quits it from the menu.
+@derive(std.Json)
+pub struct MenubarResponse {
+    pub ok: bool = true,
+    pub command: str = "menubar",
+    pub status: str = "running",
+    pub directory: str = "",
+    pub hotkey: str = "cmd+shift+2",
+}
+
+/// Response for `annotate input.png ...`. `input` is the resolved absolute path.
+@derive(std.Json)
+pub struct AnnotateResponse {
+    pub ok: bool = true,
+    pub command: str = "annotate",
+    pub input: str,
+    @std.Json(omit_empty: true) pub path: Option<str> = Option.None,
+    pub width: u64 = 0,
+    pub height: u64 = 0,
+    pub format: str = "png",
+    pub clipboard: bool = false,
+    @std.Json(omit_empty: true) pub sha256: Option<str> = Option.None,
+    pub annotations: AnnotationCounts = AnnotationCounts {},
+}

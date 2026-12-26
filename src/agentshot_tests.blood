@@ -1,0 +1,352 @@
+/// Pure unit tests for argument parsing, filtering and JSON shapes. macOS integration is
+/// exercised by running the built binary (see README).
+namespace agentshot;
+
+test "rect parsing accepts signed coordinates and decimals" {
+    let r = parse_rect_arg(" 10, -20.5 , 300, 400.25 ")?
+    assert r.x == 10.0
+    assert r.y == -20.5
+    assert r.width == 300.0
+    assert r.height == 400.25
+}
+
+test "rect parsing rejects malformed and non-positive sizes" {
+    let err = try {
+        let _ = parse_rect_arg("1,2,3")?
+        CliError { code: "unexpected", message: "" }
+    } catch { e => e }
+    assert err.code == "usage"
+
+    let zero_width = try {
+        let _ = parse_rect_arg("1,2,0,4")?
+        false
+    } catch { CliError { .. } => true }
+    assert zero_width
+
+    let non_number = try {
+        let _ = parse_rect_arg("1,2,abc,4")?
+        false
+    } catch { CliError { .. } => true }
+    assert non_number
+}
+
+test "positive u32 parsing enforces range" {
+    assert parse_positive_u32("42", "id")? == 42u32
+    let too_big = try {
+        let _ = parse_positive_u32("4294967296", "id")?
+        false
+    } catch { CliError { .. } => true }
+    assert too_big
+    let zero = try {
+        let _ = parse_positive_u32("0", "id")?
+        false
+    } catch { CliError { .. } => true }
+    assert zero
+}
+
+test "capture defaults to main display and accepts json as a no-op" {
+    let opts = parse_capture_args(["--out", "/tmp/a.png", "--json"])?
+    assert opts.out is .Some(p) && p == "/tmp/a.png"
+    assert !opts.clipboard
+    assert opts.target is .DisplayMain
+}
+
+test "capture parses every target and rejects conflicting targets" {
+    let window_opts = parse_capture_args(["--window", "4231", "--clipboard", "--cursor"])?
+    match window_opts.target {
+        .Window { id } => assert id == 4231u32,
+        _ => assert false,
+    }
+    assert window_opts.clipboard
+    assert window_opts.cursor
+
+    let display_opts = parse_capture_args(["--display", "7", "--out", "a.png"])?
+    match display_opts.target {
+        .DisplayId { id } => assert id == 7u32,
+        _ => assert false,
+    }
+
+    let rect_opts = parse_capture_args(["--rect", "1,2,30,40", "--out", "a.png"])?
+    match rect_opts.target {
+        .Rect { x, y, width, height } => {
+            assert x == 1.0
+            assert y == 2.0
+            assert width == 30.0
+            assert height == 40.0
+        },
+        _ => assert false,
+    }
+
+    let conflict = try {
+        let _ = parse_capture_args(["--window", "1", "--rect", "1,2,3,4", "--out", "a.png"])?
+        false
+    } catch { CliError { .. } => true }
+    assert conflict
+
+    let no_output = try {
+        let _ = parse_capture_args(["--full"])?
+        false
+    } catch { CliError { .. } => true }
+    assert no_output
+}
+
+test "windows filters parse and case-fold substring matching works" {
+    let opts = parse_windows_args(["--app", "Safari", "--title", "order", "--all-layers", "--json"])?
+    assert opts.all_layers
+    assert opts.app is .Some(a) && a == "Safari"
+    assert opts.title is .Some(t) && t == "order"
+    assert contains_fold("Google Chrome", "chrome")
+    assert contains_fold("Google Chrome", "")
+    assert !contains_fold("Google Chrome", "safari")
+}
+
+test "error exit codes match the published mapping" {
+    assert cli_exit_code("usage") == 2u8
+    assert cli_exit_code("permission_denied") == 3u8
+    assert cli_exit_code("not_found") == 4u8
+    assert cli_exit_code("capture_failed") == 5u8
+    assert cli_exit_code("internal_error") == 1u8
+}
+
+test "capture response JSON omits unset target and optional fields" {
+    let target = Target {
+        kind: "window",
+        window_id: Option.Some(42u64),
+        app: Option.Some("Safari"),
+    }
+    let response = CaptureResponse {
+        target,
+        path: Option.Some("/tmp/a.png"),
+        width: 100u64,
+        height: 50u64,
+        scale: 2.0,
+        clipboard: false,
+        sha256: Option.None,
+    }
+    let json = std.json.encode<CaptureResponse>(response)
+    assert json.contains("\"ok\":true")
+    assert json.contains("\"kind\":\"window\"")
+    assert json.contains("\"window_id\":42")
+    assert json.contains("\"app\":\"Safari\"")
+    assert !json.contains("display_id")
+    assert !json.contains("sha256")
+}
+
+test "error response JSON is a single stable envelope" {
+    let response = ErrorResponse {
+        ok: false,
+        command: "capture",
+        error: ErrorDetail { code: "permission_denied", message: "no permission" },
+    }
+    let json = std.json.encode<ErrorResponse>(response)
+    assert json.contains("\"ok\":false")
+    assert json.contains("\"code\":\"permission_denied\"")
+    assert json.contains("\"command\":\"capture\"")
+}
+
+test "arrow parsing accepts any direction and rejects zero-length arrows" {
+    let a = parse_arrow_arg(" 10, 20, -30.5, 40 ")?
+    assert a.x1 == 10.0 && a.y1 == 20.0 && a.x2 == -30.5 && a.y2 == 40.0
+    let zero = try {
+        let _ = parse_arrow_arg("10,10,10,10")?
+        false
+    } catch { CliError { .. } => true }
+    assert zero
+    let malformed = try {
+        let _ = parse_arrow_arg("10,20,30")?
+        false
+    } catch { CliError { .. } => true }
+    assert malformed
+}
+
+test "text parsing preserves commas and spaces after the second comma" {
+    let t = parse_text_arg(" 12.5, -34, Check order #1024, total ")?
+    assert t.x == 12.5
+    assert t.y == -34.0
+    assert t.text == " Check order #1024, total "
+}
+
+test "text parsing rejects empty or multiline labels" {
+    let empty = try {
+        let _ = parse_text_arg("1,2,")?
+        false
+    } catch { CliError { .. } => true }
+    assert empty
+    let multiline = try {
+        let _ = parse_text_arg("1,2,line1\nline2")?
+        false
+    } catch { CliError { .. } => true }
+    assert multiline
+    let no_commas = try {
+        let _ = parse_text_arg("hello")?
+        false
+    } catch { CliError { .. } => true }
+    assert no_commas
+}
+
+test "capture accepts repeated annotation flags with a shared font size" {
+    let opts = parse_capture_args([
+        "--full", "--out", "a.png",
+        "--redact", "10,20,30,40", "--redact", "50,60,70,80",
+        "--box", "1,2,3,4",
+        "--arrow", "5,6,7,8",
+        "--text", "9,10,Note, with comma",
+        "--font-size", "48",
+    ])?
+    let counts = opts.annotations.counts()
+    assert counts.redact == 2u64
+    assert counts.box == 1u64
+    assert counts.arrow == 1u64
+    assert counts.text == 1u64
+    assert opts.annotations.font_size == 48.0
+    assert !opts.annotations.is_empty()
+    assert opts.annotations.redactions[0u64].x == 10.0
+    assert opts.annotations.redactions[1u64].width == 70.0
+    assert opts.annotations.texts[0u64].text == "Note, with comma"
+}
+
+test "font size must be finite and in range" {
+    for bad in ["0", "-4", "513", "nan", "abc"] {
+        let failed = try {
+            let _ = parse_capture_args(["--full", "--out", "a.png", "--font-size", bad.clone()])?
+            false
+        } catch { CliError { .. } => true }
+        assert failed
+    }
+}
+
+test "annotate parses input path, output, clipboard and annotations" {
+    let opts = parse_annotate_args([
+        "in.png", "--box", "10,10,100,50", "--redact", "20,20,30,30",
+        "--text", "5,5,hello", "--out", "out.png", "--clipboard", "--json",
+    ])?
+    assert opts.input is .Some(i) && i == "in.png"
+    assert opts.out is .Some(o) && o == "out.png"
+    assert opts.clipboard
+    let counts = opts.annotations.counts()
+    assert counts.box == 1u64 && counts.redact == 1u64 && counts.text == 1u64 && counts.arrow == 0u64
+}
+
+test "annotate requires exactly one input and at least one annotation" {
+    let no_input = try {
+        let _ = parse_annotate_args(["--box", "1,1,2,2", "--out", "o.png"])?
+        false
+    } catch { CliError { .. } => true }
+    assert no_input
+
+    let two_inputs = try {
+        let _ = parse_annotate_args(["a.png", "b.png", "--box", "1,1,2,2", "--out", "o.png"])?
+        false
+    } catch { CliError { .. } => true }
+    assert two_inputs
+
+    let no_annotations = try {
+        let _ = parse_annotate_args(["a.png", "--out", "o.png"])?
+        false
+    } catch { CliError { .. } => true }
+    assert no_annotations
+
+    let no_output = try {
+        let _ = parse_annotate_args(["a.png", "--box", "1,1,2,2"])?
+        false
+    } catch { CliError { .. } => true }
+    assert no_output
+
+    let clipboard_only = parse_annotate_args(["a.png", "--box", "1,1,2,2", "--clipboard"])?
+    assert clipboard_only.clipboard
+    assert clipboard_only.out is .None
+}
+
+test "annotation counts appear in capture and annotate JSON" {
+    let counts = AnnotationCounts { redact: 2u64, box: 1u64, arrow: 3u64, text: 4u64 }
+    assert counts.redact == 2u64
+    let capture = CaptureResponse {
+        target: Target { kind: "display", display_id: Option.Some(1u64) },
+        path: Option.Some("/tmp/a.png"),
+        width: 100u64,
+        height: 50u64,
+        scale: 2.0,
+        clipboard: false,
+        annotations: Option.Some(counts),
+    }
+    let cj = std.json.encode<CaptureResponse>(capture)
+    assert cj.contains("\"annotations\":{\"redact\":2,\"box\":1,\"arrow\":3,\"text\":4}")
+
+    let annotate = AnnotateResponse {
+        input: "/tmp/in.png",
+        width: 100u64,
+        height: 50u64,
+        clipboard: true,
+        annotations: counts,
+    }
+    let aj = std.json.encode<AnnotateResponse>(annotate)
+    assert aj.contains("\"command\":\"annotate\"")
+    assert aj.contains("\"input\":\"/tmp/in.png\"")
+    assert aj.contains("\"clipboard\":true")
+    assert !aj.contains("\"path\"")
+    assert !aj.contains("\"sha256\"")
+}
+
+test "pick parses display, output, clipboard and json options" {
+    let opts = parse_pick_args(["--display", "7", "--out", "/tmp/p.png", "--clipboard", "--json"])?
+    assert opts.display is .Some(d) && d == 7u32
+    assert opts.out is .Some(o) && o == "/tmp/p.png"
+    assert opts.clipboard
+
+    let main = parse_pick_args(["--display", "main", "--clipboard"])?
+    assert main.display is .None
+    assert main.out is .None
+    assert main.clipboard
+}
+
+test "pick requires an output destination and rejects duplicate display" {
+    let no_output = try {
+        let _ = parse_pick_args(["--display", "main"])?
+        false
+    } catch { CliError { .. } => true }
+    assert no_output
+
+    let dup = try {
+        let _ = parse_pick_args(["--display", "1", "--display", "2", "--clipboard"])?
+        false
+    } catch { CliError { .. } => true }
+    assert dup
+
+    let unknown = try {
+        let _ = parse_pick_args(["--window", "1", "--clipboard"])?
+        false
+    } catch { CliError { .. } => true }
+    assert unknown
+
+    let bad_display = try {
+        let _ = parse_pick_args(["--display", "0", "--clipboard"])?
+        false
+    } catch { CliError { .. } => true }
+    assert bad_display
+}
+
+test "menubar parses optional directory" {
+    let with_dir = parse_menubar_args(["--dir", "/tmp/shots", "--json"])?
+    assert with_dir.directory is .Some(d) && d == "/tmp/shots"
+    let defaulted = parse_menubar_args(["--json"])?
+    assert defaulted.directory is .None
+    let dup = try {
+        let _ = parse_menubar_args(["--dir", "a", "--dir", "b"])?
+        false
+    } catch { CliError { .. } => true }
+    assert dup
+    let empty = try {
+        let _ = parse_menubar_args(["--dir", ""])?
+        false
+    } catch { CliError { .. } => true }
+    assert empty
+}
+
+test "cancelled exit code and menubar response JSON" {
+    assert cli_exit_code("cancelled") == 6u8
+    let response = MenubarResponse { directory: "/tmp/shots", hotkey: "cmd+shift+2" }
+    let json = std.json.encode<MenubarResponse>(response)
+    assert json.contains("\"status\":\"running\"")
+    assert json.contains("\"directory\":\"/tmp/shots\"")
+    assert json.contains("\"hotkey\":\"cmd+shift+2\"")
+}

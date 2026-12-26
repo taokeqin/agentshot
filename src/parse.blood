@@ -31,6 +31,15 @@ pub struct Annotations {
     pub arrows: Vec<ArrowArg> = [],
     pub texts: Vec<TextArg> = [],
     pub font_size: f64 = 32.0,
+    pub font_size_explicit: bool = false,
+    pub color_rgb: u32 = 0xFF3B30u32,
+}
+
+@derive(Copy)
+pub enum AnnotationSpace {
+    Pixels,
+    Screen,
+    Points,
 }
 
 pub fn Annotations.is_empty(a: Annotations) -> bool {
@@ -46,16 +55,19 @@ pub fn Annotations.counts(a: Annotations) -> AnnotationCounts {
     }
 }
 
-@derive(Copy)
 pub enum CaptureTarget {
     DisplayMain,
     DisplayId { id: u32 },
     Window { id: u32 },
+    WindowTitle { text: str },
+    FrontmostWindow,
     Rect { x: f64, y: f64, width: f64, height: f64 },
 }
 
 pub struct CaptureArgs {
     pub target: CaptureTarget = .DisplayMain,
+    pub app_filter: Option<str> = Option.None,
+    pub space: AnnotationSpace = AnnotationSpace.Pixels,
     pub out: Option<str> = Option.None,
     pub clipboard: bool = false,
     pub cursor: bool = false,
@@ -66,6 +78,9 @@ pub struct AnnotateArgs {
     pub input: Option<str> = Option.None,
     pub out: Option<str> = Option.None,
     pub clipboard: bool = false,
+    pub space: AnnotationSpace = AnnotationSpace.Pixels,
+    pub scale: f64 = 1.0,
+    pub scale_explicit: bool = false,
     pub annotations: Annotations = Annotations {},
 }
 
@@ -171,6 +186,89 @@ fn parse_font_size(text: str) -> f64 fails { CliError } {
     size
 }
 
+fn hex_digit(b: u8) -> Option<u32> {
+    if b >= 48u8 && b <= 57u8 {
+        Option.Some((b - 48u8).to_u32())
+    } else if b >= 97u8 && b <= 102u8 {
+        Option.Some((b - 97u8 + 10u8).to_u32())
+    } else if b >= 65u8 && b <= 70u8 {
+        Option.Some((b - 65u8 + 10u8).to_u32())
+    } else {
+        Option.None
+    }
+}
+
+/// Parses `RRGGBB` or `#RRGGBB` into 0xRRGGBB.
+pub fn parse_hex_color(text: str) -> u32 fails { CliError } {
+    let raw = text.trim()
+    let start: u64 = if raw.starts_with("#") { 1u64 } else { 0u64 }
+    if raw.len() != start + 6u64 {
+        fail CliError.usage("invalid --color '${text}': expected RRGGBB or #RRGGBB")
+    }
+    let value: u32 = 0u32
+    let i: u64 = 0u64
+    while i < 6u64 {
+        let d = match hex_digit(raw.byte(start + i)) {
+            .Some(v) => v,
+            .None => fail CliError.usage("invalid --color '${text}': expected RRGGBB or #RRGGBB"),
+        }
+        value = (value << 4u32) | d
+        i += 1u64
+    }
+    value
+}
+
+/// Scales annotation geometry from a point space into image pixels:
+/// `px = (x - origin_x) * sx`, `py = (y - origin_y) * sy`. Font size stays in points when
+/// explicitly provided (`font_size * sy`), otherwise uses `default_font_px`.
+pub fn transform_annotations(a: Annotations, origin_x: f64, origin_y: f64, sx: f64, sy: f64, default_font_px: f64) -> Annotations {
+    let redactions: Vec<RectArg> = Vec.with_capacity<RectArg>(a.redactions.len())
+    for r in a.redactions {
+        redactions.push(RectArg {
+            x: (r.x - origin_x) * sx,
+            y: (r.y - origin_y) * sy,
+            width: r.width * sx,
+            height: r.height * sy,
+        })
+    }
+    let boxes: Vec<RectArg> = Vec.with_capacity<RectArg>(a.boxes.len())
+    for r in a.boxes {
+        boxes.push(RectArg {
+            x: (r.x - origin_x) * sx,
+            y: (r.y - origin_y) * sy,
+            width: r.width * sx,
+            height: r.height * sy,
+        })
+    }
+    let arrows: Vec<ArrowArg> = Vec.with_capacity<ArrowArg>(a.arrows.len())
+    for ar in a.arrows {
+        arrows.push(ArrowArg {
+            x1: (ar.x1 - origin_x) * sx,
+            y1: (ar.y1 - origin_y) * sy,
+            x2: (ar.x2 - origin_x) * sx,
+            y2: (ar.y2 - origin_y) * sy,
+        })
+    }
+    let texts: Vec<TextArg> = Vec.with_capacity<TextArg>(a.texts.len())
+    for t in a.texts {
+        texts.push(TextArg {
+            x: (t.x - origin_x) * sx,
+            y: (t.y - origin_y) * sy,
+            text: t.text.clone(),
+        })
+    }
+    let font_size = if a.font_size_explicit { a.font_size * sy } else { default_font_px }
+    Annotations {
+        redactions,
+        boxes,
+        arrows,
+        texts,
+        font_size,
+        font_size_explicit: true,
+        color_rgb: a.color_rgb,
+    }
+}
+
 /// Case-insensitive substring match for --app / --title filters. Empty needle matches everything.
 pub fn contains_fold(haystack: str, needle: str) -> bool {
     if needle.len() == 0u64 {
@@ -189,6 +287,7 @@ fn next_value(args: [str], i: u64, flag: str) -> str fails { CliError } {
 pub fn parse_capture_args(args: [str]) -> CaptureArgs fails { CliError } {
     let opts = CaptureArgs {}
     let target_seen = false
+    let color_seen = false
     let i: u64 = 0u64
     while i < args.len() {
         let a: str = args[i]
@@ -202,14 +301,14 @@ pub fn parse_capture_args(args: [str]) -> CaptureArgs fails { CliError } {
             i += 1u64
         } else if a == "--full" {
             if target_seen {
-                fail CliError.usage("capture accepts only one of --display, --window, --rect, --full")
+                fail CliError.usage("capture accepts only one target: --full, --display, --window, --window-title, --frontmost-window, --rect")
             }
             opts.target = CaptureTarget.DisplayMain
             target_seen = true
             i += 1u64
         } else if a == "--display" {
             if target_seen {
-                fail CliError.usage("capture accepts only one of --display, --window, --rect, --full")
+                fail CliError.usage("capture accepts only one target: --full, --display, --window, --window-title, --frontmost-window, --rect")
             }
             let v = next_value(args, i, "--display")?
             if v == "main" {
@@ -222,21 +321,66 @@ pub fn parse_capture_args(args: [str]) -> CaptureArgs fails { CliError } {
             i += 2u64
         } else if a == "--window" {
             if target_seen {
-                fail CliError.usage("capture accepts only one of --display, --window, --rect, --full")
+                fail CliError.usage("capture accepts only one target: --full, --display, --window, --window-title, --frontmost-window, --rect")
             }
             let v = next_value(args, i, "--window")?
             let id = parse_positive_u32(v, "--window")?
             opts.target = CaptureTarget.Window { id }
             target_seen = true
             i += 2u64
+        } else if a == "--window-title" {
+            if target_seen {
+                fail CliError.usage("capture accepts only one target: --full, --display, --window, --window-title, --frontmost-window, --rect")
+            }
+            let v = next_value(args, i, "--window-title")?
+            if v.len() == 0u64 {
+                fail CliError.usage("--window-title must not be empty")
+            }
+            opts.target = CaptureTarget.WindowTitle { text: v }
+            target_seen = true
+            i += 2u64
+        } else if a == "--frontmost-window" {
+            if target_seen {
+                fail CliError.usage("capture accepts only one target: --full, --display, --window, --window-title, --frontmost-window, --rect")
+            }
+            opts.target = CaptureTarget.FrontmostWindow
+            target_seen = true
+            i += 1u64
+        } else if a == "--app" {
+            if opts.app_filter is .Some(_) {
+                fail CliError.usage("--app may only be given once")
+            }
+            let v = next_value(args, i, "--app")?
+            if v.len() == 0u64 {
+                fail CliError.usage("--app must not be empty")
+            }
+            opts.app_filter = Option.Some(v)
+            i += 2u64
         } else if a == "--rect" {
             if target_seen {
-                fail CliError.usage("capture accepts only one of --display, --window, --rect, --full")
+                fail CliError.usage("capture accepts only one target: --full, --display, --window, --window-title, --frontmost-window, --rect")
             }
             let v = next_value(args, i, "--rect")?
             let r = parse_rect_arg(v)?
             opts.target = CaptureTarget.Rect { x: r.x, y: r.y, width: r.width, height: r.height }
             target_seen = true
+            i += 2u64
+        } else if a == "--annotate-space" {
+            let v = next_value(args, i, "--annotate-space")?
+            if v == "pixels" {
+                opts.space = AnnotationSpace.Pixels
+            } else if v == "screen" {
+                opts.space = AnnotationSpace.Screen
+            } else {
+                fail CliError.usage("invalid --annotate-space '${v}' for capture: expected pixels or screen")
+            }
+            i += 2u64
+        } else if a == "--color" {
+            if color_seen {
+                fail CliError.usage("--color may only be given once")
+            }
+            opts.annotations.color_rgb = parse_hex_color(next_value(args, i, "--color")?)?
+            color_seen = true
             i += 2u64
         } else if a == "--out" {
             if opts.out is .Some(_) {
@@ -266,11 +410,26 @@ pub fn parse_capture_args(args: [str]) -> CaptureArgs fails { CliError } {
             i += 2u64
         } else if a == "--font-size" {
             opts.annotations.font_size = parse_font_size(next_value(args, i, "--font-size")?)?
+            opts.annotations.font_size_explicit = true
             i += 2u64
         } else if a.starts_with("-") {
             fail CliError.usage("unknown option '${a}' for capture")
         } else {
             fail CliError.usage("unexpected argument '${a}' for capture")
+        }
+    }
+    if opts.app_filter is .Some(_) {
+        if !target_seen {
+            opts.target = CaptureTarget.FrontmostWindow
+        } else {
+            let allowed = match opts.target {
+                .WindowTitle { .. } => true,
+                .FrontmostWindow => true,
+                _ => false,
+            }
+            if !allowed {
+                fail CliError.usage("--app is only valid with --window-title, --frontmost-window, or alone")
+            }
         }
     }
     if opts.out is .None && !opts.clipboard {
@@ -281,6 +440,7 @@ pub fn parse_capture_args(args: [str]) -> CaptureArgs fails { CliError } {
 
 pub fn parse_annotate_args(args: [str]) -> AnnotateArgs fails { CliError } {
     let opts = AnnotateArgs {}
+    let color_seen = false
     let i: u64 = 0u64
     while i < args.len() {
         let a: str = args[i]
@@ -317,6 +477,36 @@ pub fn parse_annotate_args(args: [str]) -> AnnotateArgs fails { CliError } {
             i += 2u64
         } else if a == "--font-size" {
             opts.annotations.font_size = parse_font_size(next_value(args, i, "--font-size")?)?
+            opts.annotations.font_size_explicit = true
+            i += 2u64
+        } else if a == "--annotate-space" {
+            let v = next_value(args, i, "--annotate-space")?
+            if v == "pixels" {
+                opts.space = AnnotationSpace.Pixels
+            } else if v == "points" {
+                opts.space = AnnotationSpace.Points
+            } else {
+                fail CliError.usage("invalid --annotate-space '${v}' for annotate: expected pixels or points")
+            }
+            i += 2u64
+        } else if a == "--scale" {
+            if opts.scale_explicit {
+                fail CliError.usage("--scale may only be given once")
+            }
+            let v = next_value(args, i, "--scale")?
+            let scale = parse_f64_component(v, "--scale")?
+            if scale <= 0.0 {
+                fail CliError.usage("invalid --scale '${v}': expected a number greater than zero")
+            }
+            opts.scale = scale
+            opts.scale_explicit = true
+            i += 2u64
+        } else if a == "--color" {
+            if color_seen {
+                fail CliError.usage("--color may only be given once")
+            }
+            opts.annotations.color_rgb = parse_hex_color(next_value(args, i, "--color")?)?
+            color_seen = true
             i += 2u64
         } else if a.starts_with("-") {
             fail CliError.usage("unknown option '${a}' for annotate")
@@ -333,6 +523,12 @@ pub fn parse_annotate_args(args: [str]) -> AnnotateArgs fails { CliError } {
     }
     if opts.out is .None && !opts.clipboard {
         fail CliError.usage("annotate needs --out <path> or --clipboard")
+    }
+    if opts.space is .Points && !opts.scale_explicit {
+        fail CliError.usage("annotate --annotate-space points needs --scale <pixels-per-point>")
+    }
+    if opts.space is .Pixels && opts.scale_explicit {
+        fail CliError.usage("--scale is only valid with --annotate-space points")
     }
     if opts.annotations.is_empty() {
         fail CliError.usage("annotate needs at least one of --redact, --box, --arrow, --text")

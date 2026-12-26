@@ -42,11 +42,26 @@ agentshot windows --app Safari --json       # 大小写不敏感的子串过滤
 agentshot windows --title order --json
 agentshot windows --all-layers --json       # 包含菜单栏、Dock 等图层
 
-# 捕获目标（四选一；默认主屏）
+# 捕获目标（多选一；默认主屏）
 agentshot capture --full --out /tmp/a.png --json
 agentshot capture --display 1 --out /tmp/a.png --json
 agentshot capture --window 4231 --out /tmp/a.png --json
+agentshot capture --window-title "Pricing" --app Chrome --out /tmp/a.png --json
+agentshot capture --app Safari --out /tmp/a.png --json          # 该 app 最前面的窗口
+agentshot capture --frontmost-window --out /tmp/a.png --json
 agentshot capture --rect 100,80,900,600 --out /tmp/a.png --json
+
+# 屏幕坐标直接标注（无需手算 pixels；匹配 windows/displays/--rect 的 points）
+agentshot capture --frontmost-window --out /tmp/a.png --json \
+  --annotate-space screen --redact 100,80,200,60 --box 100,220,300,120 \
+  --arrow 400,300,700,200 --text 420,230,"Check this" --color "#0A84FF"
+
+# 对已有图片用 image-relative points 标注（scale = pixels per point）
+agentshot annotate /tmp/a.png --annotate-space points --scale 2 \
+  --box 10,10,100,40 --color 00A6FF --out /tmp/b.png --json
+
+# 给 agent 的结构化命令/选项 schema
+agentshot help --json
 
 # 输出与附加选项
 agentshot capture --full --clipboard --json                    # 只进剪贴板
@@ -140,7 +155,12 @@ agentshot menubar --dir ~/Pictures/agentshot
 | `--text X,Y,TEXT` | 纯色文字（默认红色，系统常规字重，**无描边**）；`(X,Y)` 是文字包围盒左上角。第二个逗号之后的内容原样保留（可包含逗号和空格），不支持换行 |
 | `--font-size N` | 文字像素大小，范围 `(0, 512]`，默认 `32` |
 
-- 坐标都是**图片像素**，原点在图片左上角，与 capture 返回的 `width`/`height` 一致（不是屏幕 points）。
+- 默认坐标是**图片像素**，原点在图片左上角，与 capture 返回的 `width`/`height` 一致。
+- `capture --annotate-space screen`：标注坐标与 `windows`/`displays`/`--rect` 一致，使用**全局屏幕 points**；按目标原点与实际 `scale` 自动换算成像素（`--font-size` 也按 points 解释，默认 16pt；默认像素模式仍为 32px）。
+- `annotate --annotate-space points --scale N`：坐标相对输入图片左上角，单位为 points，`--scale` 是 pixels/point（必填）。
+- `--color RRGGBB|#RRGGBB` 作用于 `box`/`arrow`/`text`（默认 `FF3B30`）；`redact` 始终纯黑。文字为实心纯色无描边。
+- `--window-title TEXT` / `--frontmost-window` / `--app TEXT` 按 CGWindowList 前后顺序取第一个匹配的 on-screen layer-0 窗口；`--app` 可单独使用（该 app 最前面的窗口），也可与 `--window-title` 组合过滤。
+- 所有 capture 响应里的 `target` 现在都带 `x`/`y`/`width`/`height`（全局 screen points），配合 `scale` 可直接做换算；输出 `width`/`height` 仍是图片像素。
 - 渲染顺序固定：`--box` → `--arrow` → `--text` → `--redact`。**遮挡永远最后绘制**，不会被任何标注盖住或露出。
 - `annotate` 要求至少一个标注参数；输入只读，不会修改原图；输出路径可与输入相同（原子写入）。
 - 线宽和字体当前是固定的；`--text` 使用系统字体并支持中文回退。交互编辑器里 Box/Arrow/Text 可选颜色，文字为实心纯色无描边。

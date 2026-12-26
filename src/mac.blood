@@ -34,6 +34,13 @@ pub struct CaptureData {
 }
 
 @derive(Copy)
+pub struct ImageInfo {
+    pub width: u64,
+    pub height: u64,
+    pub scale: f64,
+}
+
+@derive(Copy)
 pub struct ImageHandle {
     pub raw: std.ffi.MutPtr<()>,
 }
@@ -132,6 +139,14 @@ struct ShotMenubarInfo {
     directory: [u8; 1024] = [0u8; 1024],
 }
 
+@repr(C)
+@derive(Copy)
+struct ShotImageMeta {
+    width: i32 = 0i32,
+    height: i32 = 0i32,
+    scale: f64 = 1.0,
+}
+
 extern service Mac {
     fn shot_last_error() -> std.ffi.CStr = "shot_last_error"
     fn shot_last_status() -> i32 = "shot_last_status"
@@ -180,6 +195,32 @@ extern service Mac {
         mut out: ShotCapture,
     ) -> i32 = "shot_image_deliver"
     fn shot_image_free(image: std.ffi.MutPtr<()>) = "shot_image_free"
+    fn shot_image_meta_get(image: std.ffi.MutPtr<()>, mut out: ShotImageMeta) -> i32 =
+        "shot_image_meta_get"
+    fn shot_image_box_color(
+        image: std.ffi.MutPtr<()>,
+        x: f64,
+        y: f64,
+        width: f64,
+        height: f64,
+        rgb: u32,
+    ) -> i32 = "shot_image_box_color"
+    fn shot_image_arrow_color(
+        image: std.ffi.MutPtr<()>,
+        x1: f64,
+        y1: f64,
+        x2: f64,
+        y2: f64,
+        rgb: u32,
+    ) -> i32 = "shot_image_arrow_color"
+    fn shot_image_text_color(
+        image: std.ffi.MutPtr<()>,
+        x: f64,
+        y: f64,
+        text: [u8],
+        font_size: f64,
+        rgb: u32,
+    ) -> i32 = "shot_image_text_color"
     fn shot_pick_region(
         display_id: u32,
         mut out: ShotPickResult,
@@ -421,4 +462,38 @@ pub fn menubar_init(directory: str) -> str needs { Mac } fails { MacError } {
 
 pub fn menubar_run() -> i32 needs { Mac } {
     Mac.shot_menubar_run()
+}
+
+pub fn image_info(handle: ImageHandle) -> ImageInfo needs { Mac } fails { MacError } {
+    let raw = ShotImageMeta {}
+    let rc = Mac.shot_image_meta_get(handle.raw, mut raw)
+    if rc != MAC_OK {
+        fail last_mac_error()
+    }
+    ImageInfo {
+        width: raw.width.to_u64(),
+        height: raw.height.to_u64(),
+        scale: raw.scale,
+    }
+}
+
+pub fn image_box_color(handle: ImageHandle, x: f64, y: f64, width: f64, height: f64, rgb: u32) needs { Mac } fails { MacError } {
+    let rc = Mac.shot_image_box_color(handle.raw, x, y, width, height, rgb)
+    if rc != MAC_OK {
+        fail last_mac_error()
+    }
+}
+
+pub fn image_arrow_color(handle: ImageHandle, x1: f64, y1: f64, x2: f64, y2: f64, rgb: u32) needs { Mac } fails { MacError } {
+    let rc = Mac.shot_image_arrow_color(handle.raw, x1, y1, x2, y2, rgb)
+    if rc != MAC_OK {
+        fail last_mac_error()
+    }
+}
+
+pub fn image_text_color(handle: ImageHandle, x: f64, y: f64, text: str, font_size: f64, rgb: u32) needs { Mac } fails { MacError } {
+    let rc = Mac.shot_image_text_color(handle.raw, x, y, text, font_size, rgb)
+    if rc != MAC_OK {
+        fail last_mac_error()
+    }
 }

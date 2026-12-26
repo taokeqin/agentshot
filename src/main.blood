@@ -5,7 +5,70 @@ namespace agentshot;
 
 pub const VERSION_LINE: str = "agentshot ${VERSION_TRIPLE}";
 
-pub const HELP: str = "agentshot - agent-first macOS screenshot CLI\n\nUsage: agentshot <command> [options]\n\nCommands:\n  doctor [--request]         Report OS, architecture, permission state; --request asks macOS\n  displays                   List active displays with id, bounds (points), pixel size, scale\n  windows [--app TEXT] [--title TEXT] [--all-layers]\n                             List visible windows front-to-back (layer 0 by default)\n  capture [target] [options] Take a screenshot, optionally annotate, write PNG and/or clipboard\n  annotate <input> [options] Draw annotations on an existing image and write PNG/clipboard\n  pick [options]             Interactive region picker + annotation editor (human in the loop)\n  menubar [--dir PATH]       Run a menu bar agent: ⌘⇧2 region capture + full-screen capture\n  help                       Show this help\n  version                    Show the version\n\nCapture targets (at most one; default: main display):\n  --full                     Main display\n  --display <main|ID>        A display from `agentshot displays`\n  --window <ID>              A window from `agentshot windows`\n  --rect X,Y,W,H             Global screen region in points (top-left origin)\n\nCapture options:\n  --out <path>               Write a PNG to this path\n  --clipboard                Put the PNG on the macOS pasteboard\n  --cursor                   Include the mouse pointer (display and rect captures)\n  --json                     Accepted on every command; output is always JSON\n\nAnnotations (repeatable; coordinates in IMAGE PIXELS, origin top-left):\n  --redact X,Y,W,H           Opaque black solid rectangle; always applied last\n  --box X,Y,W,H              Red outline rectangle (4 px stroke)\n  --arrow X1,Y1,X2,Y2        Red arrow from (x1,y1) pointing at (x2,y2)\n  --text X,Y,TEXT            Solid red text, no outline; (x,y) is the top-left corner\n  --font-size <px>           Text size in pixels in (0, 512]; default 32\n\nAnnotate options:\n  --out <path>               Write the annotated PNG to this path\n  --clipboard                Put the annotated PNG on the pasteboard\n  The same --redact/--box/--arrow/--text/--font-size flags as capture\n\nPick options:\n  --display <main|ID>        Display to freeze for selection (default: main)\n  --out <path>               Write the annotated selection/window as PNG\n  --clipboard                Put the annotated PNG on the pasteboard\n  Drag to select an area; release opens the annotation editor with bottom toolbar buttons.\n  Click a window (hover highlights it) to capture that window and open the editor.\n    Select / Box / Arrow / Redact / Text | Undo / Save / Cancel\n    Select: hand cursor, click an annotation then drag to move; Delete removes it\n    Select + double-click a text label to edit its wording (Enter commits, Esc cancels)\n    Color swatches above the toolbar recolor Box, Arrow and Text (Redact stays black);\n    clicking a swatch while typing recolors the label being typed. Text is solid, no outline\n    Save & Copy (menubar / pick --clipboard) writes the PNG and copies it to the clipboard\n    Shortcuts: V Select, B A R T tools, Delete undo, Enter save, Esc cancel (exit 6)\n\nMenubar options:\n  --dir <path>               Save directory (default: ~/Pictures/agentshot)\n  Global hotkey ⌘⇧2 opens the region picker; the menu has full-screen capture and Reveal Last Screenshot.\n  Both paths open the annotation editor; saving writes a timestamped PNG and copies it to the clipboard.\n\nOutput:\n  stdout is always one JSON object: {\"ok\":true,...} or {\"ok\":false,\"error\":{...}}\n  Capture width/height are image pixels; --rect and window/display bounds are points.\n  Annotation coordinates are image pixels, matching capture width/height.\n\nExamples:\n  agentshot doctor --json\n  agentshot windows --app Safari --json\n  agentshot capture --window 4231 --out /tmp/a.png --json\n  agentshot capture --rect 100,80,900,600 --redact 40,40,300,80 --out /tmp/a.png --json\n  agentshot annotate /tmp/a.png --redact 40,40,300,80 --arrow 200,300,100,100 --out /tmp/b.png --json\n  agentshot pick --out /tmp/picked.png --json\n  agentshot menubar --dir ~/Pictures/agentshot\n  agentshot menubar --dir ~/Pictures/agentshot\n";
+pub const HELP: str = "agentshot - agent-first macOS screenshot CLI\n\nUsage: agentshot <command> [options]\n\nCommands:\n  doctor [--request]         Report OS, architecture, permission state; --request asks macOS\n  displays                   List active displays with id, bounds (points), pixel size, scale\n  windows [--app TEXT] [--title TEXT] [--all-layers]\n                             List visible windows front-to-back (layer 0 by default)\n  capture [target] [options] Take a screenshot, optionally annotate, write PNG and/or clipboard\n  annotate <input> [options] Draw annotations on an existing image and write PNG/clipboard\n  pick [options]             Interactive region picker + annotation editor (human in the loop)\n  menubar [--dir PATH]       Run a menu bar agent: ⌘⇧2 region capture + full-screen capture\n  help [--json]              Show human help, or machine-readable command schema with --json\n  version                    Show the version\n\nCapture targets (at most one; default: main display):\n  --full                     Main display\n  --display <main|ID>        A display from `agentshot displays`\n  --window <ID>              A window from `agentshot windows`\n  --window-title <TEXT>      Frontmost layer-0 window whose title contains TEXT\n  --app <TEXT>               With --window-title: filter by app; alone: frontmost window of app\n  --frontmost-window         Frontmost layer-0 window (optional --app filter)\n  --rect X,Y,W,H             Global screen region in points (top-left origin)\n\nCapture options:\n  --out <path>               Write a PNG to this path\n  --clipboard                Put the PNG on the macOS pasteboard\n  --cursor                   Include the mouse pointer (display and rect captures)\n  --json                     Accepted on every command; output is always JSON\n  --annotate-space pixels|screen   Annotation coordinates: output pixels (default) or global\n                             screen points matching windows/displays/--rect\n  --color RRGGBB|#RRGGBB     Box/Arrow/Text color (default FF3B30; redact stays black)\n  --font-size <px|pt>        Text size in pixels (default 32); points under screen space\n\nAnnotations (repeatable; coordinates in IMAGE PIXELS unless --annotate-space screen):\n  --redact X,Y,W,H           Opaque black solid rectangle; always applied last\n  --box X,Y,W,H              Outline rectangle (4 px stroke)\n  --arrow X1,Y1,X2,Y2        Arrow from (x1,y1) pointing at (x2,y2)\n  --text X,Y,TEXT            Solid color text, no outline; (x,y) is the top-left corner\n  --font-size <px>           Text size in pixels in (0, 512]; default 32\n\nAnnotate options:\n  --out <path>               Write the annotated PNG to this path\n  --clipboard                Put the annotated PNG on the pasteboard\n  --annotate-space pixels|points   Output pixels (default) or points relative to image top-left\n  --scale <N>                Pixels per point, required with --annotate-space points\n  --color RRGGBB|#RRGGBB     Box/Arrow/Text color (default FF3B30; redact stays black)\n  The same --redact/--box/--arrow/--text/--font-size flags as capture\n\nPick options:\n  --display <main|ID>        Display to freeze for selection (default: main)\n  --out <path>               Write the annotated selection/window as PNG\n  --clipboard                Put the annotated PNG on the pasteboard\n  Drag to select an area; release opens the annotation editor with bottom toolbar buttons.\n  Click a window (hover highlights it) to capture that window and open the editor.\n    Select / Box / Arrow / Redact / Text | Undo / Save / Cancel\n    Select: hand cursor, click an annotation then drag to move; Delete removes it\n    Select + double-click a text label to edit its wording (Enter commits, Esc cancels)\n    Color swatches above the toolbar recolor Box, Arrow and Text (Redact stays black);\n    clicking a swatch while typing recolors the label being typed. Text is solid, no outline\n    Save & Copy (menubar / pick --clipboard) writes the PNG and copies it to the clipboard\n    Shortcuts: V Select, B A R T tools, Delete undo, Enter save, Esc cancel (exit 6)\n\nMenubar options:\n  --dir <path>               Save directory (default: ~/Pictures/agentshot)\n  Global hotkey ⌘⇧2 opens the region picker; the menu has full-screen capture and Reveal Last Screenshot.\n  Both paths open the annotation editor; saving writes a timestamped PNG and copies it to the clipboard.\n\nOutput:\n  stdout is always one JSON object: {\"ok\":true,...} or {\"ok\":false,\"error\":{...}}\n  Capture width/height and scale are image pixels; target x/y/width/height are screen points.\n  Annotation coordinates are image pixels unless --annotate-space screen/points is used.\n  Run `agentshot help --json` for a machine-readable command/options schema.\n\nExamples:\n  agentshot doctor --json\n  agentshot windows --app Safari --json\n  agentshot capture --window 4231 --out /tmp/a.png --json\n  agentshot capture --window-title \"Pricing\" --app Chrome --out /tmp/w.png --json\n  agentshot capture --frontmost-window --annotate-space screen --redact 100,80,200,60 --out /tmp/a.png --json\n  agentshot capture --rect 100,80,900,600 --redact 40,40,300,80 --out /tmp/a.png --json\n  agentshot annotate /tmp/a.png --redact 40,40,300,80 --arrow 200,300,100,100 --out /tmp/b.png --json\n  agentshot annotate /tmp/a.png --annotate-space points --scale 2 --box 10,10,100,40 --color \"#00A6FF\" --out /tmp/b.png --json\n  agentshot pick --out /tmp/picked.png --json\n  agentshot menubar --dir ~/Pictures/agentshot\n  agentshot help --json\n";
+
+fn help_response() -> HelpResponse {
+    let exit_codes: Vec<HelpExitCode> = [
+        HelpExitCode { code: 0u8, name: "ok", meaning: "success" },
+        HelpExitCode { code: 1u8, name: "internal_error", meaning: "unexpected internal failure" },
+        HelpExitCode { code: 2u8, name: "usage", meaning: "invalid arguments or command" },
+        HelpExitCode { code: 3u8, name: "permission_denied", meaning: "Screen Recording permission missing" },
+        HelpExitCode { code: 4u8, name: "not_found", meaning: "target display/window/input/image not found" },
+        HelpExitCode { code: 5u8, name: "capture_failed", meaning: "capture, decode, encode, or write failed" },
+        HelpExitCode { code: 6u8, name: "cancelled", meaning: "interactive pick cancelled by user" },
+    ]
+    let commands: Vec<HelpCommand> = [
+        HelpCommand { name: "doctor", usage: "agentshot doctor [--request] [--json]", summary: "Check OS, arch, executable path and Screen Recording permission" },
+        HelpCommand { name: "displays", usage: "agentshot displays [--json]", summary: "List active displays with id, bounds in points, pixel size and scale" },
+        HelpCommand { name: "windows", usage: "agentshot windows [--app TEXT] [--title TEXT] [--all-layers] [--json]", summary: "List on-screen windows front-to-back with ids, app, title, bounds (points), layer" },
+        HelpCommand { name: "capture", usage: "agentshot capture [target] [--out PATH|--clipboard] [annotation options] [--json]", summary: "Capture display/window/rect to PNG and/or clipboard, optionally annotated" },
+        HelpCommand { name: "annotate", usage: "agentshot annotate INPUT.png [--out PATH|--clipboard] [annotation options] [--json]", summary: "Apply annotations to an existing image" },
+        HelpCommand { name: "pick", usage: "agentshot pick [--display main|ID] [--out PATH|--clipboard] [--json]", summary: "Human-in-the-loop frozen-screen picker (drag area or click window) plus annotation editor" },
+        HelpCommand { name: "menubar", usage: "agentshot menubar [--dir PATH] [--json]", summary: "Run menu bar status item with global hotkey cmd+shift+2" },
+        HelpCommand { name: "help", usage: "agentshot help [--json]", summary: "Show human help or this machine-readable schema" },
+        HelpCommand { name: "version", usage: "agentshot version", summary: "Print version" },
+    ]
+    let capture_targets: Vec<HelpOption> = [
+        HelpOption { flag: "--full", summary: "Main display" },
+        HelpOption { flag: "--display <main|ID>", summary: "A display id from `displays`" },
+        HelpOption { flag: "--window <ID>", summary: "A window id from `windows`" },
+        HelpOption { flag: "--window-title <TEXT>", summary: "Frontmost layer-0 window whose title contains TEXT (case-insensitive)" },
+        HelpOption { flag: "--app <TEXT>", summary: "Filter for --window-title/--frontmost-window, or alone: frontmost window of matching app" },
+        HelpOption { flag: "--frontmost-window", summary: "Frontmost on-screen layer-0 window (optionally filtered by --app)" },
+        HelpOption { flag: "--rect X,Y,W,H", summary: "Global screen region in points (top-left origin)" },
+    ]
+    let annotation_options: Vec<HelpOption> = [
+        HelpOption { flag: "--redact X,Y,W,H", summary: "Opaque black solid rectangle; always applied last; ignores --color" },
+        HelpOption { flag: "--box X,Y,W,H", summary: "Outline rectangle (4 px stroke)" },
+        HelpOption { flag: "--arrow X1,Y1,X2,Y2", summary: "Arrow from tail to head (6 px line + solid head)" },
+        HelpOption { flag: "--text X,Y,TEXT", summary: "Solid color text, no outline, regular weight; text after second comma is verbatim single line" },
+        HelpOption { flag: "--font-size N", summary: "Text size in pixels (default 32) or points under screen/points space (default 16pt)" },
+        HelpOption { flag: "--color RRGGBB|#RRGGBB", summary: "Color for box/arrow/text (default FF3B30); redact is always pure black" },
+        HelpOption { flag: "--annotate-space pixels|screen|points", summary: "capture: pixels(default) or global screen points; annotate: pixels(default) or image-relative points" },
+        HelpOption { flag: "--scale N", summary: "annotate only: pixels per point, required for --annotate-space points" },
+    ]
+    let coordinate_spaces: Vec<HelpOption> = [
+        HelpOption { flag: "pixels", summary: "Default: annotation coords are output image pixels, origin top-left; matches capture width/height" },
+        HelpOption { flag: "screen", summary: "capture only: annotation coords/font-size are global screen points, same space as windows/displays/--rect; converted using target origin and capture scale; target x/y/width/height in capture response are global points" },
+        HelpOption { flag: "points", summary: "annotate only: annotation coords/font-size are points relative to input image top-left; pass --scale <pixels-per-point>" },
+    ]
+    let notes: Vec<str> = [
+        "stdout is always one JSON object for data commands; errors are {\"ok\":false,\"error\":{\"code\",\"message\"}}",
+        "capture returns absolute path, image pixel width/height, scale, target metadata, annotations counts, and sha256 when a file was written",
+        "window-title/app/frontmost-window queries consider on-screen layer-0 windows in CGWindowList front-to-back order",
+        "pick/menubar are interactive; agents should use capture/annotate for deterministic non-interactive work",
+        "redaction is opaque pixel fill applied after all other annotations and cannot be covered by arrow/box/text",
+    ]
+    let examples: Vec<str> = [
+        "agentshot doctor --json",
+        "agentshot windows --app Safari --json",
+        "agentshot capture --window-title \"Pricing\" --app Chrome --out /tmp/w.png --json",
+        "agentshot capture --frontmost-window --annotate-space screen --redact 100,80,200,60 --color 00A6FF --out /tmp/a.png --json",
+        "agentshot annotate /tmp/a.png --annotate-space points --scale 2 --box 10,10,100,40 --color \"#00A6FF\" --out /tmp/b.png --json",
+        "agentshot help --json",
+    ]
+    HelpResponse { exit_codes, commands, capture_targets, annotation_options, coordinate_spaces, notes, examples }
+}
 
 pub fn emit_json<T: std.Json>(value: T) needs { std.sys.Stdio } {
     write_line(std.json.encode<T>(value))
@@ -59,14 +122,15 @@ fn file_sha256(saved: bool, path: str) -> Option<str> needs { std.sys.Fs } {
 fn apply_annotations(handle: ImageHandle, annotations: Annotations) -> AnnotationCounts needs { Mac } fails { CliError } {
     let counts = annotations.counts()
     let font_size = annotations.font_size
+    let rgb = annotations.color_rgb
     for r in annotations.boxes {
-        try { image_box(handle, r.x, r.y, r.width, r.height)? } catch { e => fail map_mac_error(e) }
+        try { image_box_color(handle, r.x, r.y, r.width, r.height, rgb)? } catch { e => fail map_mac_error(e) }
     }
     for a in annotations.arrows {
-        try { image_arrow(handle, a.x1, a.y1, a.x2, a.y2)? } catch { e => fail map_mac_error(e) }
+        try { image_arrow_color(handle, a.x1, a.y1, a.x2, a.y2, rgb)? } catch { e => fail map_mac_error(e) }
     }
     for t in annotations.texts {
-        try { image_text(handle, t.x, t.y, t.text, font_size)? } catch { e => fail map_mac_error(e) }
+        try { image_text_color(handle, t.x, t.y, t.text, font_size, rgb)? } catch { e => fail map_mac_error(e) }
     }
     for r in annotations.redactions {
         try { image_redact(handle, r.x, r.y, r.width, r.height)? } catch { e => fail map_mac_error(e) }
@@ -130,24 +194,69 @@ fn run_windows(args: [str]) -> u8 needs { std.sys.Stdio, Mac } fails { CliError 
     0u8
 }
 
+struct PickedWindow {
+    id: u64,
+    app: str,
+    title: str,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+}
+
+fn pick_window(items: [Window], title_filter: str, app_filter: str) -> Option<PickedWindow> {
+    for w in items {
+        if w.layer != 0i64 || w.width <= 0.0 || w.height <= 0.0 || w.alpha <= 0.0 {
+            continue
+        }
+        if !contains_fold(w.app, app_filter) || !contains_fold(w.title, title_filter) {
+            continue
+        }
+        return Option.Some(PickedWindow {
+            id: w.id,
+            app: w.app.clone(),
+            title: w.title.clone(),
+            x: w.x,
+            y: w.y,
+            width: w.width,
+            height: w.height,
+        })
+    }
+    Option.None
+}
+
 fn run_capture(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, Mac } fails { CliError } {
     let opts = parse_capture_args(args)?
     let cursor = opts.cursor
     let want_clipboard = opts.clipboard
     let out_path: str = opts.out ?? ""
     let annotations = opts.annotations
+    let space = opts.space
+    let app_filter: str = opts.app_filter ?? ""
 
     let target = Target {}
+    let target_origin_x: f64 = 0.0
+    let target_origin_y: f64 = 0.0
+    let target_point_w: f64 = 0.0
+    let target_point_h: f64 = 0.0
     let handle: ImageHandle = match opts.target {
         .DisplayMain => {
             let items = try { displays()? } catch { e => fail map_mac_error(e) }
             let found = false
             let display_id: u64 = 0u64
             let display_name: str = ""
+            let display_x: f64 = 0.0
+            let display_y: f64 = 0.0
+            let display_w: f64 = 0.0
+            let display_h: f64 = 0.0
             for d in items {
                 if d.main {
                     display_id = d.id
                     display_name = d.name.clone()
+                    display_x = d.x
+                    display_y = d.y
+                    display_w = d.width
+                    display_h = d.height
                     found = true
                     break
                 }
@@ -155,10 +264,18 @@ fn run_capture(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, Mac } fails
             if !found {
                 fail CliError.not_found("no main display reported by macOS")
             }
+            target_origin_x = display_x
+            target_origin_y = display_y
+            target_point_w = display_w
+            target_point_h = display_h
             target = Target {
                 kind: "display",
                 display_id: Option.Some(display_id),
                 display: Option.Some(display_name),
+                x: Option.Some(display_x),
+                y: Option.Some(display_y),
+                width: Option.Some(display_w),
+                height: Option.Some(display_h),
             }
             try { capture_display_image(display_id.to_u32(), cursor)? } catch { e => fail map_mac_error(e) }
         },
@@ -166,9 +283,17 @@ fn run_capture(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, Mac } fails
             let items = try { displays()? } catch { e => fail map_mac_error(e) }
             let found = false
             let display_name: str = ""
+            let display_x: f64 = 0.0
+            let display_y: f64 = 0.0
+            let display_w: f64 = 0.0
+            let display_h: f64 = 0.0
             for d in items {
                 if d.id == id.to_u64() {
                     display_name = d.name.clone()
+                    display_x = d.x
+                    display_y = d.y
+                    display_w = d.width
+                    display_h = d.height
                     found = true
                     break
                 }
@@ -176,10 +301,18 @@ fn run_capture(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, Mac } fails
             if !found {
                 fail CliError.not_found("display ${id} was not found; run `agentshot displays`")
             }
+            target_origin_x = display_x
+            target_origin_y = display_y
+            target_point_w = display_w
+            target_point_h = display_h
             target = Target {
                 kind: "display",
                 display_id: Option.Some(id.to_u64()),
                 display: Option.Some(display_name),
+                x: Option.Some(display_x),
+                y: Option.Some(display_y),
+                width: Option.Some(display_w),
+                height: Option.Some(display_h),
             }
             try { capture_display_image(id, cursor)? } catch { e => fail map_mac_error(e) }
         },
@@ -188,10 +321,18 @@ fn run_capture(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, Mac } fails
             let found = false
             let app_name: str = ""
             let window_title: str = ""
+            let win_x: f64 = 0.0
+            let win_y: f64 = 0.0
+            let win_w: f64 = 0.0
+            let win_h: f64 = 0.0
             for w in items {
                 if w.id == id.to_u64() && w.width > 0.0 && w.height > 0.0 {
                     app_name = w.app.clone()
                     window_title = w.title.clone()
+                    win_x = w.x
+                    win_y = w.y
+                    win_w = w.width
+                    win_h = w.height
                     found = true
                     break
                 }
@@ -199,15 +340,71 @@ fn run_capture(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, Mac } fails
             if !found {
                 fail CliError.not_found("window ${id} was not found on screen; run `agentshot windows`")
             }
+            target_origin_x = win_x
+            target_origin_y = win_y
+            target_point_w = win_w
+            target_point_h = win_h
             target = Target {
                 kind: "window",
                 window_id: Option.Some(id.to_u64()),
                 app: Option.Some(app_name),
                 title: Option.Some(window_title),
+                x: Option.Some(win_x),
+                y: Option.Some(win_y),
+                width: Option.Some(win_w),
+                height: Option.Some(win_h),
             }
             try { capture_window_image(id)? } catch { e => fail map_mac_error(e) }
         },
+        .WindowTitle { text } => {
+            let items = try { windows()? } catch { e => fail map_mac_error(e) }
+            let picked: PickedWindow = match pick_window(items, text, app_filter) {
+                .Some(v) => v,
+                .None => fail CliError.not_found("no on-screen layer-0 window matched --window-title '${text}' --app '${app_filter}'"),
+            }
+            target_origin_x = picked.x
+            target_origin_y = picked.y
+            target_point_w = picked.width
+            target_point_h = picked.height
+            target = Target {
+                kind: "window",
+                window_id: Option.Some(picked.id),
+                app: Option.Some(picked.app),
+                title: Option.Some(picked.title),
+                x: Option.Some(picked.x),
+                y: Option.Some(picked.y),
+                width: Option.Some(picked.width),
+                height: Option.Some(picked.height),
+            }
+            try { capture_window_image(picked.id.to_u32())? } catch { e => fail map_mac_error(e) }
+        },
+        .FrontmostWindow => {
+            let items = try { windows()? } catch { e => fail map_mac_error(e) }
+            let picked: PickedWindow = match pick_window(items, "", app_filter) {
+                .Some(v) => v,
+                .None => fail CliError.not_found("no on-screen layer-0 window matched --app '${app_filter}'"),
+            }
+            target_origin_x = picked.x
+            target_origin_y = picked.y
+            target_point_w = picked.width
+            target_point_h = picked.height
+            target = Target {
+                kind: "window",
+                window_id: Option.Some(picked.id),
+                app: Option.Some(picked.app),
+                title: Option.Some(picked.title),
+                x: Option.Some(picked.x),
+                y: Option.Some(picked.y),
+                width: Option.Some(picked.width),
+                height: Option.Some(picked.height),
+            }
+            try { capture_window_image(picked.id.to_u32())? } catch { e => fail map_mac_error(e) }
+        },
         .Rect { x, y, width, height } => {
+            target_origin_x = x
+            target_origin_y = y
+            target_point_w = width
+            target_point_h = height
             target = Target {
                 kind: "rect",
                 x: Option.Some(x),
@@ -220,7 +417,15 @@ fn run_capture(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, Mac } fails
     }
     defer free_image(handle)
 
-    let counts = apply_annotations(handle, annotations)?
+    let meta: ImageInfo = try { image_info(handle)? } catch { e => fail map_mac_error(e) }
+    let sx = if target_point_w > 0.0 { meta.width.to_f64() / target_point_w } else { meta.scale }
+    let sy = if target_point_h > 0.0 { meta.height.to_f64() / target_point_h } else { meta.scale }
+    let annotations_px = if space is .Screen {
+        transform_annotations(annotations, target_origin_x, target_origin_y, sx, sy, 16.0 * sy)
+    } else {
+        annotations
+    }
+    let counts = apply_annotations(handle, annotations_px)?
     let data: CaptureData = try { deliver_image(handle, want_clipboard, out_path)? } catch { e => fail map_mac_error(e) }
     let hash = file_sha256(data.saved, data.path)
     let path: Option<str> = if data.saved { Option.Some(data.path.clone()) } else { Option.None }
@@ -249,13 +454,20 @@ fn run_annotate(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, Mac } fail
     let want_clipboard = opts.clipboard
     let out_path: str = opts.out ?? ""
     let annotations = opts.annotations
+    let space = opts.space
+    let scale = opts.scale
 
     let opened = try { open_image(input_path)? } catch { e => fail map_mac_error(e) }
     let handle = opened.handle
     let input_abs: str = opened.path
     defer free_image(handle)
 
-    let counts = apply_annotations(handle, annotations)?
+    let annotations_px = if space is .Points {
+        transform_annotations(annotations, 0.0, 0.0, scale, scale, 16.0 * scale)
+    } else {
+        annotations
+    }
+    let counts = apply_annotations(handle, annotations_px)?
     let data: CaptureData = try { deliver_image(handle, want_clipboard, out_path)? } catch { e => fail map_mac_error(e) }
     let hash = file_sha256(data.saved, data.path)
     let path: Option<str> = if data.saved { Option.Some(data.path.clone()) } else { Option.None }
@@ -328,6 +540,10 @@ fn run_pick(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, Mac } fails { 
             window_id: Option.Some(outcome.window_id.to_u64()),
             app: Option.Some(outcome.app.clone()),
             title: Option.Some(outcome.title.clone()),
+            x: Option.Some(outcome.x),
+            y: Option.Some(outcome.y),
+            width: Option.Some(outcome.width),
+            height: Option.Some(outcome.height),
         }
     } else {
         Target {
@@ -378,7 +594,17 @@ fn execute(command: str, args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, M
     } else if command == "menubar" {
         run_menubar(args)?
     } else if command == "help" {
-        write_line(HELP)
+        let want_json = false
+        for a in args {
+            if a == "--json" {
+                want_json = true
+            }
+        }
+        if want_json {
+            emit_json(help_response())
+        } else {
+            write_line(HELP)
+        }
         0u8
     } else if command == "version" {
         write_line(VERSION_LINE)
@@ -395,7 +621,17 @@ fn run_cli() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, Mac } {
         return 2u8
     }
     if args[0u64] == "help" || args[0u64] == "--help" || args[0u64] == "-h" {
-        write_line(HELP)
+        let want_json = false
+        for a in args[1u64..args.len()] {
+            if a == "--json" {
+                want_json = true
+            }
+        }
+        if want_json {
+            emit_json(help_response())
+        } else {
+            write_line(HELP)
+        }
         return 0u8
     }
     if args[0u64] == "version" || args[0u64] == "--version" || args[0u64] == "-V" {

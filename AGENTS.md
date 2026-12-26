@@ -94,6 +94,21 @@ Interactive UI invariants (learned the hard way):
 - Menu bar items save timestamped PNGs into `--dir` (default `~/Pictures/agentshot`), copy the PNG
   to the clipboard, and update `Reveal Last Screenshot`.
 
+Agent ergonomics:
+- `capture` accepts `--window-title`, `--frontmost-window`, and `--app` (alone => frontmost window
+  of that app; with target => filter). Window queries scan `windows()` front-to-back and take the
+  first on-screen layer-0 window (positive size/alpha) matching case-insensitive substrings.
+- `--annotate-space screen` transforms annotation coords/font from global screen points into
+  output pixels via `transform_annotations` using target origin and image/target size (or
+  `image_info(handle)`); `annotate --annotate-space points --scale N` uses image-relative points.
+  `--font-size` is pixels by default (32); points in screen/points space (default 16pt). Target
+  x/y/width/height in capture JSON are global points; output width/height are pixels.
+- `--color RRGGBB|#RRGGBB` (default FF3B30) colors box/arrow/text for CLI via exported
+  `shot_image_*_color` functions; redact always stays black. Editor `_rgb` internals remain.
+- `shot_image_meta_get` exposes image width/height/scale to Blood (`image_info`).
+- `agentshot help --json` returns `HelpResponse` (commands, targets, annotation options,
+  coordinate spaces, exit codes, notes, examples); keep it in sync with parser/HELP docs.
+
 Conventions:
 - stdout is always exactly one JSON object for data commands; never log to stdout.
 - Keep exit codes stable: 0 ok, 2 usage, 3 permission_denied, 4 not_found, 5 capture_failed,

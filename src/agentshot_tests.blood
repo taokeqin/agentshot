@@ -350,3 +350,116 @@ test "cancelled exit code and menubar response JSON" {
     assert json.contains("\"directory\":\"/tmp/shots\"")
     assert json.contains("\"hotkey\":\"cmd+shift+2\"")
 }
+
+test "hex color parsing accepts RRGGBB and #RRGGBB" {
+    assert parse_hex_color("FF3B30")? == 0xFF3B30u32
+    assert parse_hex_color("#0a84ff")? == 0x0A84FFu32
+    assert parse_hex_color(" 34C759 ")? == 0x34C759u32
+    for bad in ["", "FFF", "1234567", "GGGGGG", "#12"] {
+        let failed = try {
+            let _ = parse_hex_color(bad)?
+            false
+        } catch { CliError { .. } => true }
+        assert failed
+    }
+}
+
+test "transform_annotations maps points into image pixels" {
+    let a = Annotations {
+        redactions: [RectArg { x: 120.0, y: 60.0, width: 40.0, height: 30.0 }],
+        boxes: [RectArg { x: 100.0, y: 50.0, width: 20.0, height: 10.0 }],
+        arrows: [ArrowArg { x1: 110.0, y1: 70.0, x2: 140.0, y2: 80.0 }],
+        texts: [TextArg { x: 105.0, y: 65.0, text: "hi" }],
+        font_size: 32.0,
+        font_size_explicit: false,
+        color_rgb: 0x0A84FFu32,
+    }
+    let b = transform_annotations(a, 100.0, 50.0, 2.0, 2.0, 32.0)
+    assert b.boxes[0u64].x == 0.0 && b.boxes[0u64].y == 0.0
+    assert b.boxes[0u64].width == 40.0 && b.boxes[0u64].height == 20.0
+    assert b.redactions[0u64].x == 40.0 && b.redactions[0u64].y == 20.0
+    assert b.arrows[0u64].x1 == 20.0 && b.arrows[0u64].y1 == 40.0
+    assert b.arrows[0u64].x2 == 80.0 && b.arrows[0u64].y2 == 60.0
+    assert b.texts[0u64].x == 10.0 && b.texts[0u64].y == 30.0
+    assert b.texts[0u64].text == "hi"
+    assert b.font_size == 32.0
+    assert b.color_rgb == 0x0A84FFu32
+
+    let explicit = Annotations {
+        texts: [TextArg { x: 10.0, y: 10.0, text: "pt" }],
+        font_size: 12.0,
+        font_size_explicit: true,
+    }
+    let c = transform_annotations(explicit, 0.0, 0.0, 2.0, 2.0, 999.0)
+    assert c.font_size == 24.0
+    assert c.texts[0u64].x == 20.0
+}
+
+test "capture parses window queries, screen space and color" {
+    let app_only = parse_capture_args(["--app", "Safari", "--out", "/tmp/a.png"])?
+    assert app_only.target is .FrontmostWindow
+    assert app_only.app_filter is .Some(a) && a == "Safari"
+
+    let by_title = parse_capture_args([
+        "--window-title", "Pricing", "--app", "Chrome",
+        "--annotate-space", "screen", "--color", "#0A84FF", "--out", "/tmp/a.png",
+    ])?
+    let title_ok = match by_title.target {
+        .WindowTitle { text } => text == "Pricing",
+        _ => false,
+    }
+    assert title_ok
+    assert by_title.app_filter is .Some(a) && a == "Chrome"
+    assert by_title.space is .Screen
+    assert by_title.annotations.color_rgb == 0x0A84FFu32
+
+    let front = parse_capture_args(["--frontmost-window", "--out", "/tmp/a.png"])?
+    assert front.target is .FrontmostWindow
+
+    let bad_app = try {
+        let _ = parse_capture_args(["--full", "--app", "Safari", "--out", "/tmp/a.png"])?
+        false
+    } catch { CliError { .. } => true }
+    assert bad_app
+
+    let bad_space = try {
+        let _ = parse_capture_args(["--full", "--annotate-space", "points", "--out", "/tmp/a.png"])?
+        false
+    } catch { CliError { .. } => true }
+    assert bad_space
+
+    let bad_color = try {
+        let _ = parse_capture_args(["--full", "--color", "red", "--out", "/tmp/a.png"])?
+        false
+    } catch { CliError { .. } => true }
+    assert bad_color
+}
+
+test "annotate points space requires explicit scale and accepts color" {
+    let ok = parse_annotate_args([
+        "in.png", "--out", "out.png", "--annotate-space", "points",
+        "--scale", "2.5", "--box", "10,10,20,20", "--color", "#00A6FF",
+    ])?
+    assert ok.space is .Points
+    assert ok.scale == 2.5
+    assert ok.scale_explicit
+    assert ok.annotations.color_rgb == 0x00A6FFu32
+
+    let missing_scale = try {
+        let _ = parse_annotate_args(["in.png", "--out", "out.png", "--annotate-space", "points", "--box", "1,2,3,4"])?
+        false
+    } catch { CliError { .. } => true }
+    assert missing_scale
+
+    let scale_without_points = try {
+        let _ = parse_annotate_args(["in.png", "--out", "out.png", "--scale", "2", "--box", "1,2,3,4"])?
+        false
+    } catch { CliError { .. } => true }
+    assert scale_without_points
+
+    let screen_rejected = try {
+        let _ = parse_annotate_args(["in.png", "--out", "out.png", "--annotate-space", "screen", "--box", "1,2,3,4"])?
+        false
+    } catch { CliError { .. } => true }
+    assert screen_rejected
+}

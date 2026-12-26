@@ -2976,3 +2976,41 @@ int32_t shot_menubar_run(void) {
     }
     return 0;
 }
+
+// --- exported helpers for Blood (colors + image metadata) ------------------------------------
+
+typedef struct {
+    int32_t width;
+    int32_t height;
+    double scale;
+} shot_image_meta;
+
+int32_t shot_image_meta_get(void *handle, shot_image_meta *out) {
+    if (out == NULL) {
+        return shot_fail(SHOT_ERR_INVALID_ARG, @"image metadata output is null");
+    }
+    shot_clear();
+    shot_image *img = shot_image_of(handle);
+    if (img == NULL) {
+        return shot_status;
+    }
+    out->width = (int32_t)img->width;
+    out->height = (int32_t)img->height;
+    out->scale = img->scale;
+    return SHOT_OK;
+}
+
+int32_t shot_image_box_color(void *handle, double x, double y, double width, double height,
+                             uint32_t rgb) {
+    return shot_image_box_rgb(handle, x, y, width, height, rgb);
+}
+
+int32_t shot_image_arrow_color(void *handle, double x1, double y1, double x2, double y2,
+                               uint32_t rgb) {
+    return shot_image_arrow_rgb(handle, x1, y1, x2, y2, rgb);
+}
+
+int32_t shot_image_text_color(void *handle, double x, double y, const uint8_t *text_bytes,
+                              uint64_t text_len, double font_size, uint32_t rgb) {
+    return shot_image_text_rgb(handle, x, y, text_bytes, text_len, font_size, rgb);
+}

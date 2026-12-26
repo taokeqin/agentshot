@@ -4,7 +4,7 @@
 /// stable machine interface; keep additions backward compatible.
 namespace agentshot;
 
-pub const VERSION_TRIPLE: str = "0.3.8"
+pub const VERSION_TRIPLE: str = "0.3.9"
 pub const MIN_MACOS: str = "15.2"
 
 /// A command-line failure that the top-level dispatcher turns into an error JSON object.
@@ -194,4 +194,40 @@ pub struct AnnotateResponse {
     pub clipboard: bool = false,
     @std.Json(omit_empty: true) pub sha256: Option<str> = Option.None,
     pub annotations: AnnotationCounts = AnnotationCounts {},
+}
+
+@derive(std.Json)
+pub struct HelpCommand {
+    pub name: str = "",
+    pub usage: str = "",
+    pub summary: str = "",
+}
+
+@derive(std.Json)
+pub struct HelpOption {
+    pub flag: str = "",
+    pub summary: str = "",
+}
+
+@derive(std.Json)
+pub struct HelpExitCode {
+    pub code: u8 = 0u8,
+    pub name: str = "",
+    pub meaning: str = "",
+}
+
+/// Stable machine-readable description for agents (`agentshot help --json` / `--help --json`).
+@derive(std.Json)
+pub struct HelpResponse {
+    pub ok: bool = true,
+    pub command: str = "help",
+    pub version: str = VERSION_TRIPLE,
+    pub description: str = "agent-first macOS screenshot CLI with deterministic JSON output",
+    pub exit_codes: Vec<HelpExitCode> = [],
+    pub commands: Vec<HelpCommand> = [],
+    pub capture_targets: Vec<HelpOption> = [],
+    pub annotation_options: Vec<HelpOption> = [],
+    pub coordinate_spaces: Vec<HelpOption> = [],
+    pub notes: Vec<str> = [],
+    pub examples: Vec<str> = [],
 }

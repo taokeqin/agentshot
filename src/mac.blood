@@ -172,6 +172,15 @@ extern service Mac {
         "shot_image_open"
     fn shot_image_redact(image: std.ffi.MutPtr<()>, x: f64, y: f64, width: f64, height: f64) -> i32 =
         "shot_image_redact"
+    fn shot_image_redact_ex(
+        image: std.ffi.MutPtr<()>,
+        x: f64,
+        y: f64,
+        width: f64,
+        height: f64,
+        style: i32,
+        rgb: u32,
+    ) -> i32 = "shot_image_redact_ex"
     fn shot_image_box(image: std.ffi.MutPtr<()>, x: f64, y: f64, width: f64, height: f64) -> i32 =
         "shot_image_box"
     fn shot_image_arrow(
@@ -493,6 +502,13 @@ pub fn image_arrow_color(handle: ImageHandle, x1: f64, y1: f64, x2: f64, y2: f64
 
 pub fn image_text_color(handle: ImageHandle, x: f64, y: f64, text: str, font_size: f64, rgb: u32) needs { Mac } fails { MacError } {
     let rc = Mac.shot_image_text_color(handle.raw, x, y, text, font_size, rgb)
+    if rc != MAC_OK {
+        fail last_mac_error()
+    }
+}
+
+pub fn image_redact_ex(handle: ImageHandle, x: f64, y: f64, width: f64, height: f64, style: i32, rgb: u32) needs { Mac } fails { MacError } {
+    let rc = Mac.shot_image_redact_ex(handle.raw, x, y, width, height, style, rgb)
     if rc != MAC_OK {
         fail last_mac_error()
     }

@@ -568,6 +568,30 @@ static void shot_rgb_components(uint32_t rgb, double *r, double *g, double *b) {
     *b = (double)(rgb & 0xFFu) / 255.0;
 }
 
+// Opaque decorative redaction palette derived from the chosen tint. Both colors are fully opaque;
+// no underlying pixels are ever read or blended for redaction.
+static void shot_redact_palette(uint32_t rgb, double *br, double *bg, double *bb,
+                                double *ar, double *ag, double *ab) {
+    double r = 0.0;
+    double g = 0.0;
+    double b = 0.0;
+    shot_rgb_components(rgb, &r, &g, &b);
+    *br = r * 0.26 + 0.07;
+    *bg = g * 0.26 + 0.07;
+    *bb = b * 0.26 + 0.07;
+    double max_c = fmax(r, fmax(g, b));
+    if (max_c < 0.22) {
+        double lift = 0.30 - max_c;
+        *ar = fmin(1.0, r + lift);
+        *ag = fmin(1.0, g + lift);
+        *ab = fmin(1.0, b + lift);
+    } else {
+        *ar = fmin(1.0, r * 0.95 + 0.05);
+        *ag = fmin(1.0, g * 0.95 + 0.05);
+        *ab = fmin(1.0, b * 0.95 + 0.05);
+    }
+}
+
 static void shot_set_rgb(CGContextRef ctx, uint32_t rgb, int fill) {
     double r = 0.0;
     double g = 0.0;
@@ -770,7 +794,10 @@ void *shot_image_open(const uint8_t *path_bytes, uint64_t path_len, shot_open_in
 
 // --- annotations (all coordinates are image pixels, origin top-left) -------------------------
 
-int32_t shot_image_redact(void *handle, double x, double y, double width, double height) {
+// style: 0 = solid, 1 = opaque stripes, 2 = opaque dots. All styles overwrite every pixel in
+// the pixel-aligned rect with opaque colors.
+int32_t shot_image_redact_ex(void *handle, double x, double y, double width, double height,
+                             int32_t style, uint32_t rgb) {
     shot_clear();
     shot_image *img = shot_image_of(handle);
     if (img == NULL) {
@@ -779,6 +806,9 @@ int32_t shot_image_redact(void *handle, double x, double y, double width, double
     if (!isfinite(x) || !isfinite(y) || !isfinite(width) || !isfinite(height) || width <= 0.0 ||
         height <= 0.0) {
         return shot_fail(SHOT_ERR_INVALID_ARG, @"redact needs finite coordinates and positive width and height");
+    }
+    if (style < 0 || style > 2) {
+        return shot_fail(SHOT_ERR_INVALID_ARG, @"redact style must be solid, stripes or dots");
     }
     int32_t status = shot_image_ensure_context(img);
     if (status != SHOT_OK) {
@@ -794,15 +824,57 @@ int32_t shot_image_redact(void *handle, double x, double y, double width, double
         return shot_fail(SHOT_ERR_INVALID_ARG, @"redact rect is empty after pixel alignment");
     }
     CGRect rect = CGRectMake(x0, (double)img->height - y1, x1 - x0, y1 - y0);
-    CGContextSaveGState(img->ctx);
-    CGContextSetShouldAntialias(img->ctx, false);
-    CGContextSetRGBFillColor(img->ctx, 0.0, 0.0, 0.0, 1.0);
-    CGContextFillRect(img->ctx, rect);
-    CGContextRestoreGState(img->ctx);
+    CGContextRef ctx = img->ctx;
+    CGContextSaveGState(ctx);
+    CGContextClipToRect(ctx, rect);
+    CGContextSetShouldAntialias(ctx, false);
+    if (style == 0) {
+        double r = 0.0;
+        double g = 0.0;
+        double b = 0.0;
+        shot_rgb_components(rgb, &r, &g, &b);
+        CGContextSetRGBFillColor(ctx, r, g, b, 1.0);
+        CGContextFillRect(ctx, rect);
+        CGContextRestoreGState(ctx);
+        return SHOT_OK;
+    }
+    double br = 0.0, bg = 0.0, bb = 0.0, ar = 0.0, ag = 0.0, ab = 0.0;
+    shot_redact_palette(rgb, &br, &bg, &bb, &ar, &ag, &ab);
+    CGContextSetRGBFillColor(ctx, br, bg, bb, 1.0);
+    CGContextFillRect(ctx, rect);
+    CGContextSetShouldAntialias(ctx, true);
+    if (style == 1) {
+        CGContextSetRGBStrokeColor(ctx, ar, ag, ab, 1.0);
+        CGContextSetLineWidth(ctx, 10.0);
+        double w = rect.size.width;
+        double h = rect.size.height;
+        for (double d = -h; d < w; d += 24.0) {
+            CGContextMoveToPoint(ctx, rect.origin.x + d, rect.origin.y);
+            CGContextAddLineToPoint(ctx, rect.origin.x + d + h, rect.origin.y + h);
+        }
+        CGContextStrokePath(ctx);
+    } else {
+        CGContextSetRGBFillColor(ctx, ar, ag, ab, 1.0);
+        const double spacing = 20.0;
+        const double radius = 3.5;
+        for (double cy = rect.origin.y + spacing * 0.5; cy < rect.origin.y + rect.size.height;
+             cy += spacing) {
+            for (double cx = rect.origin.x + spacing * 0.5; cx < rect.origin.x + rect.size.width;
+                 cx += spacing) {
+                CGContextFillEllipseInRect(ctx, CGRectMake(cx - radius, cy - radius,
+                                                           radius * 2.0, radius * 2.0));
+            }
+        }
+    }
+    CGContextRestoreGState(ctx);
     return SHOT_OK;
 }
 
-static int32_t shot_image_box_rgb(void *handle, double x, double y, double width, double height,
+int32_t shot_image_redact(void *handle, double x, double y, double width, double height) {
+    return shot_image_redact_ex(handle, x, y, width, height, 0, 0x000000u);
+}
+
+int32_t shot_image_box_rgb(void *handle, double x, double y, double width, double height,
                                   uint32_t rgb) {
     shot_clear();
     shot_image *img = shot_image_of(handle);
@@ -1362,6 +1434,12 @@ typedef NS_ENUM(NSInteger, AgentshotShapeKind) {
     AgentshotShapeRedact = 3,
 };
 
+typedef NS_ENUM(NSInteger, AgentshotRedactStyle) {
+    AgentshotRedactSolid = 0,
+    AgentshotRedactStripes = 1,
+    AgentshotRedactDots = 2,
+};
+
 typedef NS_ENUM(NSInteger, AgentshotToolbarAction) {
     AgentshotActionUndo = 10,
     AgentshotActionSave = 11,
@@ -1374,6 +1452,7 @@ typedef NS_ENUM(NSInteger, AgentshotToolbarAction) {
 @property (nonatomic, assign) NSPoint p1;  // arrow tail or text top-left, image pixels
 @property (nonatomic, assign) NSPoint p2;  // arrow head, image pixels
 @property (nonatomic, assign) uint32_t colorRGB;
+@property (nonatomic, assign) NSInteger redactStyle;
 @property (nonatomic, strong) NSString *text;
 @end
 
@@ -1400,6 +1479,7 @@ static NSColor *shot_annotator_accent(void) {
 @property (nonatomic, assign) CGFloat viewScale;
 @property (nonatomic, assign) double fontSize;
 @property (nonatomic, assign) uint32_t currentColorRGB;
+@property (nonatomic, assign) NSInteger currentRedactStyle;
 @property (nonatomic, assign) AgentshotTool tool;
 @property (nonatomic, strong) NSMutableArray<AgentshotShape *> *shapes;
 @property (nonatomic, assign) BOOL saveCopies;
@@ -1438,6 +1518,7 @@ static NSColor *shot_annotator_accent(void) {
                                                size:NSMakeSize((CGFloat)_imageWidth, (CGFloat)_imageHeight)];
     _fontSize = round(fmax(28.0, fmin(64.0, (double)_imageWidth / 45.0)));
     _currentColorRGB = SHOT_DEFAULT_ACCENT_RGB;
+    _currentRedactStyle = AgentshotRedactStripes;
     _tool = AgentshotToolBox;
     _shapes = [NSMutableArray array];
     _dragging = NO;
@@ -1472,6 +1553,10 @@ static NSColor *shot_annotator_accent(void) {
     for (NSDictionary *info in [self colorSwatches]) {
         NSRect rect = [info[@"rect"] rectValue];
         [self addCursorRect:NSInsetRect(rect, -3.0, -3.0) cursor:[NSCursor arrowCursor]];
+    }
+    if ([self showRedactStyleControl]) {
+        [self addCursorRect:NSInsetRect([self redactStyleButtonRect], -3.0, -3.0)
+                     cursor:[NSCursor arrowCursor]];
     }
     if (!NSIsEmptyRect(self.imageRect)) {
         NSCursor *image_cursor = self.tool == AgentshotToolSelect
@@ -1558,6 +1643,85 @@ static NSColor *shot_annotator_accent(void) {
     [head fill];
 }
 
+- (BOOL)showRedactStyleControl {
+    return self.tool == AgentshotToolRedact ||
+           (self.selectedShape != nil && self.selectedShape.kind == AgentshotShapeRedact);
+}
+
+- (NSString *)redactStyleName:(NSInteger)style {
+    if (style == AgentshotRedactStripes) {
+        return @"Stripes";
+    }
+    if (style == AgentshotRedactDots) {
+        return @"Dots";
+    }
+    return @"Solid";
+}
+
+- (NSRect)redactStyleButtonRect {
+    if (![self showRedactStyleControl]) {
+        return NSZeroRect;
+    }
+    NSArray<NSDictionary *> *swatches = [self colorSwatches];
+    if (swatches.count == 0) {
+        return NSZeroRect;
+    }
+    NSRect last = [swatches.lastObject[@"rect"] rectValue];
+    NSString *label = [NSString stringWithFormat:@"Pattern: %@",
+                                                 [self redactStyleName:self.currentRedactStyle]];
+    NSDictionary *attrs = @{
+        NSFontAttributeName : [NSFont systemFontOfSize:12.0 weight:NSFontWeightSemibold],
+    };
+    NSSize ts = [label sizeWithAttributes:attrs];
+    CGFloat width = ceil(ts.width) + 24.0;
+    const CGFloat height = 28.0;
+    return NSMakeRect(NSMaxX(last) + 24.0,
+                      last.origin.y + (last.size.height - height) / 2.0, width, height);
+}
+
+- (void)drawRedactionInRect:(NSRect)r style:(NSInteger)style rgb:(uint32_t)rgb {
+    if (r.size.width <= 0.0 || r.size.height <= 0.0) {
+        return;
+    }
+    NSGraphicsContext *gc = [NSGraphicsContext currentContext];
+    [gc saveGraphicsState];
+    [[NSBezierPath bezierPathWithRect:r] addClip];
+    if (style == AgentshotRedactSolid) {
+        [shot_color_from_rgb(rgb) setFill];
+        NSRectFill(r);
+    } else {
+        double br = 0.0, bg = 0.0, bb = 0.0, ar = 0.0, ag = 0.0, ab = 0.0;
+        shot_redact_palette(rgb, &br, &bg, &bb, &ar, &ag, &ab);
+        NSColor *base = [NSColor colorWithSRGBRed:(CGFloat)br green:(CGFloat)bg blue:(CGFloat)bb alpha:1.0];
+        NSColor *accent = [NSColor colorWithSRGBRed:(CGFloat)ar green:(CGFloat)ag blue:(CGFloat)ab alpha:1.0];
+        [base setFill];
+        NSRectFill(r);
+        if (style == AgentshotRedactStripes) {
+            [accent setStroke];
+            NSBezierPath *path = [NSBezierPath bezierPath];
+            path.lineWidth = fmax(2.0, 10.0 * self.viewScale);
+            double spacing = fmax(8.0, 24.0 * self.viewScale);
+            double h = r.size.height;
+            for (double d = -h; d < r.size.width; d += spacing) {
+                [path moveToPoint:NSMakePoint(r.origin.x + d, NSMaxY(r))];
+                [path lineToPoint:NSMakePoint(r.origin.x + d + h, NSMinY(r))];
+            }
+            [path stroke];
+        } else {
+            [accent setFill];
+            double spacing = fmax(8.0, 20.0 * self.viewScale);
+            double radius = fmax(1.5, 3.5 * self.viewScale);
+            for (double y = r.origin.y + spacing * 0.5; y < NSMaxY(r); y += spacing) {
+                for (double x = r.origin.x + spacing * 0.5; x < NSMaxX(r); x += spacing) {
+                    NSRect dot = NSMakeRect(x - radius, y - radius, radius * 2.0, radius * 2.0);
+                    [[NSBezierPath bezierPathWithOvalInRect:dot] fill];
+                }
+            }
+        }
+    }
+    [gc restoreGraphicsState];
+}
+
 - (void)drawShape:(AgentshotShape *)shape {
     switch (shape.kind) {
     case AgentshotShapeBox: {
@@ -1583,11 +1747,11 @@ static NSColor *shot_annotator_accent(void) {
         [shape.text drawAtPoint:pt withAttributes:fill_attrs];
         break;
     }
-    case AgentshotShapeRedact: {
-        [[NSColor blackColor] setFill];
-        [[NSBezierPath bezierPathWithRect:[self viewRectFromImage:shape.rect]] fill];
+    case AgentshotShapeRedact:
+        [self drawRedactionInRect:[self viewRectFromImage:shape.rect]
+                            style:shape.redactStyle
+                              rgb:shape.colorRGB];
         break;
-    }
     }
 }
 
@@ -1611,8 +1775,7 @@ static NSColor *shot_annotator_accent(void) {
         break;
     case AgentshotToolRedact: {
         NSRect r = NSMakeRect(fmin(a.x, b.x), fmin(a.y, b.y), fabs(b.x - a.x), fabs(b.y - a.y));
-        [[NSColor colorWithCalibratedWhite:0.0 alpha:0.85] setFill];
-        [[NSBezierPath bezierPathWithRect:r] fill];
+        [self drawRedactionInRect:r style:self.currentRedactStyle rgb:self.currentColorRGB];
         break;
     }
     case AgentshotToolText:
@@ -1676,6 +1839,25 @@ static NSColor *shot_annotator_accent(void) {
         [[NSColor colorWithCalibratedWhite:1.0 alpha:0.35] setStroke];
         dot.lineWidth = 1.0;
         [dot stroke];
+    }
+    if ([self showRedactStyleControl]) {
+        NSRect r = [self redactStyleButtonRect];
+        NSBezierPath *path = [NSBezierPath bezierPathWithRoundedRect:r xRadius:6.0 yRadius:6.0];
+        [[NSColor colorWithCalibratedWhite:1.0 alpha:0.16] setFill];
+        [path fill];
+        [[NSColor colorWithCalibratedWhite:1.0 alpha:0.18] setStroke];
+        path.lineWidth = 1.0;
+        [path stroke];
+        NSString *label = [NSString stringWithFormat:@"Pattern: %@",
+                                                     [self redactStyleName:self.currentRedactStyle]];
+        NSDictionary *attrs = @{
+            NSFontAttributeName : [NSFont systemFontOfSize:12.0 weight:NSFontWeightSemibold],
+            NSForegroundColorAttributeName : NSColor.whiteColor,
+        };
+        NSSize ts = [label sizeWithAttributes:attrs];
+        [label drawAtPoint:NSMakePoint(r.origin.x + (r.size.width - ts.width) / 2.0,
+                                       r.origin.y + (r.size.height - ts.height) / 2.0)
+            withAttributes:attrs];
     }
 }
 
@@ -1770,14 +1952,18 @@ static NSColor *shot_annotator_accent(void) {
     NSString *hint;
     if (self.editingText) {
         hint = @"Type label, Enter adds it  ·  Esc cancels  ·  ⌘V paste  ·  ⌫ delete";
+    } else if (self.tool == AgentshotToolRedact) {
+        hint = @"Drag to redact  ·  Click a color to tint  ·  Click Pattern to cycle Solid / Stripes / Dots";
     } else if (self.tool == AgentshotToolSelect) {
-        if (self.selectedShape != nil && self.selectedShape.kind == AgentshotShapeText) {
+        if (self.selectedShape != nil && self.selectedShape.kind == AgentshotShapeRedact) {
+            hint = @"Drag to move  ·  Click a color or Pattern to restyle  ·  Delete removes";
+        } else if (self.selectedShape != nil && self.selectedShape.kind == AgentshotShapeText) {
             hint = @"Drag to move  ·  Double-click text to edit wording  ·  Click a color to recolor  ·  Delete removes";
         } else {
             hint = @"Click an annotation to select it, drag to move  ·  Click a color to recolor  ·  Delete removes it";
         }
     } else {
-        hint = @"Pick a tool, then drag on the image  ·  Color swatches apply to Box, Arrow and Text";
+        hint = @"Pick a tool, then drag on the image  ·  Color applies to Box, Arrow, Text and Redact";
     }
     NSDictionary *hint_attrs = @{
         NSFontAttributeName : [NSFont systemFontOfSize:12.0 weight:NSFontWeightMedium],
@@ -1995,6 +2181,15 @@ static CGFloat shot_distance_to_segment(NSPoint p, NSPoint a, NSPoint b) {
     [shown drawAtPoint:NSMakePoint(x + pad_x, y + pad_y) withAttributes:attrs];
 }
 
+- (void)cycleRedactStyle {
+    NSInteger next = (self.currentRedactStyle + 1) % 3;
+    self.currentRedactStyle = next;
+    if (self.selectedShape != nil && self.selectedShape.kind == AgentshotShapeRedact) {
+        self.selectedShape.redactStyle = next;
+    }
+    [self setNeedsDisplay:YES];
+}
+
 - (void)undoLast {
     if (self.shapes.count == 0) {
         NSBeep();
@@ -2040,7 +2235,7 @@ static CGFloat shot_distance_to_segment(NSPoint p, NSPoint a, NSPoint b) {
         if (self.editingTextShape != nil) {
             self.editingTextShape.colorRGB = rgb;
         }
-    } else if (self.selectedShape != nil && self.selectedShape.kind != AgentshotShapeRedact) {
+    } else if (self.selectedShape != nil) {
         self.selectedShape.colorRGB = rgb;
     }
     [self setNeedsDisplay:YES];
@@ -2256,6 +2451,11 @@ static CGFloat shot_distance_to_segment(NSPoint p, NSPoint a, NSPoint b) {
             return;
         }
     }
+    if ([self showRedactStyleControl] &&
+        NSPointInRect(p, NSInsetRect([self redactStyleButtonRect], -3.0, -3.0))) {
+        [self cycleRedactStyle];
+        return;
+    }
     if (self.editingText) {
         [self commitTextEditing];
         return;
@@ -2271,6 +2471,9 @@ static CGFloat shot_distance_to_segment(NSPoint p, NSPoint a, NSPoint b) {
         }
         self.selectedShape = hit;
         self.moving = (hit != nil);
+        if (self.window != nil) {
+            [self.window invalidateCursorRectsForView:self];
+        }
         if (hit != nil) {
             self.dragStartView = p;
             self.moveOriginalRect = hit.rect;
@@ -2367,6 +2570,7 @@ static CGFloat shot_distance_to_segment(NSPoint p, NSPoint a, NSPoint b) {
             shape.kind = self.tool == AgentshotToolRedact ? AgentshotShapeRedact : AgentshotShapeBox;
             shape.rect = r;
             shape.colorRGB = self.currentColorRGB;
+            shape.redactStyle = self.currentRedactStyle;
             [self.shapes addObject:shape];
         } else {
             NSBeep();
@@ -2411,8 +2615,9 @@ static CGFloat shot_distance_to_segment(NSPoint p, NSPoint a, NSPoint b) {
                 break;
             }
             case AgentshotShapeRedact:
-                status = shot_image_redact(handle, shape.rect.origin.x, shape.rect.origin.y,
-                                           shape.rect.size.width, shape.rect.size.height);
+                status = shot_image_redact_ex(handle, shape.rect.origin.x, shape.rect.origin.y,
+                                              shape.rect.size.width, shape.rect.size.height,
+                                              (int32_t)shape.redactStyle, shape.colorRGB);
                 break;
             }
             if (status != SHOT_OK) {

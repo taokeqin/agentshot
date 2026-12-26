@@ -25,10 +25,14 @@ Image/annotation pipeline:
 - Capture and `annotate` produce an opaque `shot_image` handle (CGImage + lazily created RGBA
   bitmap context). Annotations are applied in memory, then `shot_image_deliver` encodes PNG once
   for the file and/or clipboard. Always `defer free_image(handle)`.
-- Annotation coordinates are IMAGE PIXELS with a top-left origin, matching capture width/height.
+- Annotation coordinates are IMAGE PIXELS with a top-left origin by default (or transformed via
+  `--annotate-space screen/points` before applying), matching capture width/height.
 - Deterministic order in `apply_annotations`: boxes, arrows, text, redactions LAST. Redactions are
-  opaque black, pixel-aligned outward, and must never be blurred or drawn under other annotations.
-  Keep this safety property when adding new annotation kinds.
+  opaque solid (`--redact-style solid`) or opaque decorative patterns (`stripes`/`dots`) derived
+  from `--redact-color`; every pixel in the pixel-aligned rect is overwritten with opaque colors,
+  no underlying pixels are read, and redaction must never be blurred/mosaicked or drawn under
+  other annotations. CLI defaults remain solid black; the interactive editor defaults to Stripes
+  with the current palette color and exposes a Pattern cycle button.
 - Colors/line widths: accent red (255,59,47), box stroke 4 px, arrow stroke 6 px, text default 32 px.
 
 Interactive UI invariants (learned the hard way):
@@ -104,7 +108,10 @@ Agent ergonomics:
   `--font-size` is pixels by default (32); points in screen/points space (default 16pt). Target
   x/y/width/height in capture JSON are global points; output width/height are pixels.
 - `--color RRGGBB|#RRGGBB` (default FF3B30) colors box/arrow/text for CLI via exported
-  `shot_image_*_color` functions; redact always stays black. Editor `_rgb` internals remain.
+  `shot_image_*_color` functions. Redaction uses `--redact-style` (solid/stripes/dots) and
+  `--redact-color` via exported `shot_image_redact_ex`; `shot_image_redact` stays the solid-black
+  convenience wrapper. Preview `drawRedactionInRect` uses the same `shot_redact_palette` formulas.
+  Editor palette also recolors redactions; Pattern button cycles styles for new/selected redacts.
 - `shot_image_meta_get` exposes image width/height/scale to Blood (`image_info`).
 - `agentshot help --json` returns `HelpResponse` (commands, targets, annotation options,
   coordinate spaces, exit codes, notes, examples); keep it in sync with parser/HELP docs.

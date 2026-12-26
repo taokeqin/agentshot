@@ -25,6 +25,21 @@ pub struct TextArg {
 
 /// Deterministic annotation list for one image. All coordinates are image pixels, origin top-left.
 /// Rendering order is boxes, arrows, text, then redactions last so opaque redaction always wins.
+@derive(Copy)
+pub enum RedactStyle {
+    Solid,
+    Stripes,
+    Dots,
+}
+
+pub fn redact_style_code(s: RedactStyle) -> i32 {
+    match s {
+        .Solid => 0i32,
+        .Stripes => 1i32,
+        .Dots => 2i32,
+    }
+}
+
 pub struct Annotations {
     pub redactions: Vec<RectArg> = [],
     pub boxes: Vec<RectArg> = [],
@@ -33,6 +48,8 @@ pub struct Annotations {
     pub font_size: f64 = 32.0,
     pub font_size_explicit: bool = false,
     pub color_rgb: u32 = 0xFF3B30u32,
+    pub redact_style: RedactStyle = RedactStyle.Solid,
+    pub redact_color_rgb: u32 = 0x000000u32,
 }
 
 @derive(Copy)
@@ -266,6 +283,8 @@ pub fn transform_annotations(a: Annotations, origin_x: f64, origin_y: f64, sx: f
         font_size,
         font_size_explicit: true,
         color_rgb: a.color_rgb,
+        redact_style: a.redact_style,
+        redact_color_rgb: a.redact_color_rgb,
     }
 }
 
@@ -408,6 +427,21 @@ pub fn parse_capture_args(args: [str]) -> CaptureArgs fails { CliError } {
             let label = parse_text_arg(next_value(args, i, "--text")?)?
             opts.annotations.texts.push(label)
             i += 2u64
+        } else if a == "--redact-style" {
+            let v = next_value(args, i, "--redact-style")?
+            if v == "solid" {
+                opts.annotations.redact_style = RedactStyle.Solid
+            } else if v == "stripes" {
+                opts.annotations.redact_style = RedactStyle.Stripes
+            } else if v == "dots" {
+                opts.annotations.redact_style = RedactStyle.Dots
+            } else {
+                fail CliError.usage("invalid --redact-style '${v}': expected solid, stripes or dots")
+            }
+            i += 2u64
+        } else if a == "--redact-color" {
+            opts.annotations.redact_color_rgb = parse_hex_color(next_value(args, i, "--redact-color")?)?
+            i += 2u64
         } else if a == "--font-size" {
             opts.annotations.font_size = parse_font_size(next_value(args, i, "--font-size")?)?
             opts.annotations.font_size_explicit = true
@@ -474,6 +508,21 @@ pub fn parse_annotate_args(args: [str]) -> AnnotateArgs fails { CliError } {
         } else if a == "--text" {
             let label = parse_text_arg(next_value(args, i, "--text")?)?
             opts.annotations.texts.push(label)
+            i += 2u64
+        } else if a == "--redact-style" {
+            let v = next_value(args, i, "--redact-style")?
+            if v == "solid" {
+                opts.annotations.redact_style = RedactStyle.Solid
+            } else if v == "stripes" {
+                opts.annotations.redact_style = RedactStyle.Stripes
+            } else if v == "dots" {
+                opts.annotations.redact_style = RedactStyle.Dots
+            } else {
+                fail CliError.usage("invalid --redact-style '${v}': expected solid, stripes or dots")
+            }
+            i += 2u64
+        } else if a == "--redact-color" {
+            opts.annotations.redact_color_rgb = parse_hex_color(next_value(args, i, "--redact-color")?)?
             i += 2u64
         } else if a == "--font-size" {
             opts.annotations.font_size = parse_font_size(next_value(args, i, "--font-size")?)?

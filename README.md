@@ -113,13 +113,13 @@ agentshot menubar --dir ~/Pictures/agentshot
 | `Select` | `V` | 选择/移动工具（手形指针）：点击已有标注选中（虚线框 + 四角控制点），拖拽移动；双击文字编辑内容；`Delete` 删除选中项 |
 | `Box` | `B` | 矩形边框工具（红色 4 px 描边） |
 | `Arrow` | `A` | 箭头工具（按住拖拽，起点为箭尾、松手处为箭头） |
-| `Redact` | `R` | 实心遮挡工具（纯黑不透明矩形；与 CLI 一样永远最后绘制） |
+| `Redact` | `R` | 不透明遮挡工具（默认 `Stripes` 斜纹 + 当前颜色；点 `Pattern: ...` 按钮切换 Solid / Stripes / Dots；永远最后绘制） |
 | `Text` | `T` | 文字工具：点击定位 → 输入单行文字 → `Enter` 加入 |
 | `Undo` | `⌫` / `Delete` / `⌘Z` | 撤销最后一个标注 |
 | `Save` / `Save & Copy` | `Enter` / 小键盘 `Enter` | 保存最终 PNG（带全部标注）。菜单栏流程及 `pick --clipboard` 下按钮显示为 `Save & Copy`：写文件并复制到剪贴板 |
 | `Cancel` | `Esc` | 取消整个捕获，不写文件 |
 
-- **颜色选择**：工具栏上方有 `Color` 色板（红 / 橙 / 黄 / 绿 / 蓝 / 紫 / 白，当前颜色带白色外圈）。新建的 `Box`、`Arrow`、`Text` 使用当前颜色；选中已有标注（包括文字）后点色板可直接改色；正在输入文字时点色板不会打断输入，而是立即改变这段文字的最终颜色；`Redact` 永远是纯黑遮挡，不受色板影响。文字是**实心纯色、无描边**（系统常规字重），预览与导出 PNG 一致。
+- **颜色选择**：工具栏上方有 `Color` 色板（红 / 橙 / 黄 / 绿 / 蓝 / 紫 / 白，当前颜色带白色外圈）。新建的 `Box`、`Arrow`、`Text` 使用当前颜色；选中已有标注（包括文字）后点色板可直接改色；正在输入文字时点色板不会打断输入，而是立即改变这段文字的最终颜色；`Redact` 也接受色板着色（默认斜纹 + 当前颜色，不再强制全黑）；选中 Redact 或选中已有遮挡时，色板右侧出现 `Pattern: Stripes` 按钮，点击循环切换 Solid / Stripes / Dots。Solid 用纯色填充，Stripes/Dots 由所选颜色派生深色底 + 强调色图案；三种样式都逐像素不透明覆盖，不读取原图内容、也不提供模糊/马赛克。文字是**实心纯色、无描边**（系统常规字重），预览与导出 PNG 一致。
 - **文字内容编辑**：`Select` 工具下双击已有文字可修改内容（输入框预填原文本，`Enter` 确认、`Esc` 取消并保留原文）；选中文字后下方提示会显示该操作。
 - `Select` 模式下图片区域鼠标指针为**手形**（拖拽移动时变为闭合手形），其他绘图工具为十字准星。
 - 色板上方有一行操作提示（默认提示选工具拖拽；`Select` 提示选中/拖动/改色；输入文字时提示 `Enter` 添加 / `Esc` 取消 / `⌘V` 粘贴 / `⌫` 删除）。
@@ -149,16 +149,18 @@ agentshot menubar --dir ~/Pictures/agentshot
 
 | 参数 | 含义 |
 |---|---|
-| `--redact X,Y,W,H` | **实心纯黑**矩形遮挡。不提供模糊/马赛克（模糊内容仍可能被还原）。坐标按整像素向外扩展，保证边缘像素也完全不透明 |
+| `--redact X,Y,W,H` | **不透明**矩形遮挡，样式由 `--redact-style`/`--redact-color` 控制（CLI 默认仍是纯黑实心，兼容旧行为）。不提供模糊/马赛克（模糊/像素化仍可能被还原）。坐标按整像素向外扩展，保证边缘像素也完全不透明 |
 | `--box X,Y,W,H` | 红色边框矩形（4 px 线宽） |
 | `--arrow X1,Y1,X2,Y2` | 从 `(X1,Y1)` 指向 `(X2,Y2)` 的红色箭头（6 px 线宽 + 实心箭头），两端不能重合 |
 | `--text X,Y,TEXT` | 纯色文字（默认红色，系统常规字重，**无描边**）；`(X,Y)` 是文字包围盒左上角。第二个逗号之后的内容原样保留（可包含逗号和空格），不支持换行 |
 | `--font-size N` | 文字像素大小，范围 `(0, 512]`，默认 `32` |
+| `--redact-style solid\|stripes\|dots` | 遮挡样式：`solid` 纯色（默认）、`stripes` 不透明斜纹、`dots` 不透明圆点 |
+| `--redact-color RRGGBB\|#RRGGBB` | 遮挡颜色，CLI 默认 `000000`；条纹/圆点会从该色派生深色底 + 强调色 |
 
 - 默认坐标是**图片像素**，原点在图片左上角，与 capture 返回的 `width`/`height` 一致。
 - `capture --annotate-space screen`：标注坐标与 `windows`/`displays`/`--rect` 一致，使用**全局屏幕 points**；按目标原点与实际 `scale` 自动换算成像素（`--font-size` 也按 points 解释，默认 16pt；默认像素模式仍为 32px）。
 - `annotate --annotate-space points --scale N`：坐标相对输入图片左上角，单位为 points，`--scale` 是 pixels/point（必填）。
-- `--color RRGGBB|#RRGGBB` 作用于 `box`/`arrow`/`text`（默认 `FF3B30`）；`redact` 始终纯黑。文字为实心纯色无描边。
+- `--color RRGGBB|#RRGGBB` 作用于 `box`/`arrow`/`text`（默认 `FF3B30`）；遮挡用单独的 `--redact-style` / `--redact-color`（CLI 默认 `solid` + `000000`；交互编辑器默认 `stripes` + 当前色）。文字为实心纯色无描边。
 - `--window-title TEXT` / `--frontmost-window` / `--app TEXT` 按 CGWindowList 前后顺序取第一个匹配的 on-screen layer-0 窗口；`--app` 可单独使用（该 app 最前面的窗口），也可与 `--window-title` 组合过滤。
 - 所有 capture 响应里的 `target` 现在都带 `x`/`y`/`width`/`height`（全局 screen points），配合 `scale` 可直接做换算；输出 `width`/`height` 仍是图片像素。
 - 渲染顺序固定：`--box` → `--arrow` → `--text` → `--redact`。**遮挡永远最后绘制**，不会被任何标注盖住或露出。

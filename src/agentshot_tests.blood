@@ -463,3 +463,35 @@ test "annotate points space requires explicit scale and accepts color" {
     } catch { CliError { .. } => true }
     assert screen_rejected
 }
+
+test "redaction style and color parse, validate and survive transform" {
+    let capped = parse_capture_args([
+        "--full", "--out", "/tmp/a.png", "--redact", "1,2,30,40",
+        "--redact-style", "stripes", "--redact-color", "#0A84FF",
+    ])?
+    assert capped.annotations.redact_style is .Stripes
+    assert capped.annotations.redact_color_rgb == 0x0A84FFu32
+
+    let ann = parse_annotate_args([
+        "in.png", "--out", "out.png", "--redact-style", "dots",
+        "--redact-color", "34C759", "--box", "1,2,3,4",
+    ])?
+    assert ann.annotations.redact_style is .Dots
+    assert ann.annotations.redact_color_rgb == 0x34C759u32
+
+    let transformed = transform_annotations(ann.annotations, 0.0, 0.0, 2.0, 2.0, 32.0)
+    assert transformed.redact_style is .Dots
+    assert transformed.redact_color_rgb == 0x34C759u32
+
+    let bad_style = try {
+        let _ = parse_capture_args(["--full", "--out", "/tmp/a.png", "--redact-style", "blur"])?
+        false
+    } catch { CliError { .. } => true }
+    assert bad_style
+
+    let bad_color = try {
+        let _ = parse_annotate_args(["in.png", "--out", "out.png", "--redact-color", "xyz", "--box", "1,2,3,4"])?
+        false
+    } catch { CliError { .. } => true }
+    assert bad_color
+}

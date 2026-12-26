@@ -65,10 +65,18 @@ Interactive UI invariants (learned the hard way):
   keep its layout in sync with hit-testing and cursor rects. Keyboard shortcuts remain optional.
 - `Select` (`AgentshotToolSelect=4`, shortcut V): click selects the topmost shape by visual
   stacking (redact > text > arrow > box, later-created above earlier), drag moves it in image
-  pixels clamped to the image; selected highlight is view-only and never exported. Delete removes
-  the selected shape, otherwise undoLast removes the last-created shape. Cursor rects use
-  `pointingHandCursor` over the image in Select mode, `crosshairCursor` for draw tools, and
-  `closedHandCursor` while dragging a selected shape; invalidate cursor rects on tool change.
+  pixels clamped to the image; selected highlight is view-only and never exported. Handles are
+  hit BEFORE shape selection: Box/Redact 4 corner handles 0=TL,1=TR,2=BL,3=BR resize anchored at
+  the opposite corner (min 4px, clamped to image); Arrow handles 10=tail(p1),11=head(p2) drag one
+  endpoint to rotate/scale (other endpoint fixed, clamped to image); Text has no resize handles.
+  `handleAtViewPoint` and `drawSelectionHighlight` must keep matching handle positions. Delete
+  removes the selected shape. Cursor rects use `pointingHandCursor` over the image in Select
+  mode, `crosshairCursor` for draw tools / while resizing, and `closedHandCursor` while dragging
+  a selected shape; invalidate cursor rects on tool/selection changes.
+- Undo is snapshot-based: `historyStack` stores deep-cloned shape arrays (`cloneShape` /
+  `snapshotShapes`) pushed by `recordUndoSnapshot` before create/delete/move/resize/recolor/
+  pattern-cycle/text-edit mutations; `undoLast` restores a fresh clone and clears selection.
+  For drag/resize, push only on the first actual delta via `gestureSnapshotRecorded`. No redo.
 - Colors: `AgentshotShape.colorRGB` (default 0xFF3B30) is used by box/arrow/text preview and by
   the internal `shot_image_*_rgb` drawing helpers; redact ignores color. The bottom palette
   (`colorSwatches`: 7 colors) sets `currentColorRGB` for new shapes and recolors the selected

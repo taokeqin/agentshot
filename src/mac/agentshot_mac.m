@@ -1492,10 +1492,14 @@ static NSColor *shot_annotator_accent(void) {
 @property (nonatomic, strong) AgentshotShape *selectedShape;
 @property (nonatomic, strong) AgentshotShape *editingTextShape;
 @property (nonatomic, assign) BOOL moving;
+@property (nonatomic, assign) BOOL resizing;
+@property (nonatomic, assign) NSInteger resizeHandle;
+@property (nonatomic, assign) BOOL gestureSnapshotRecorded;
 @property (nonatomic, assign) NSRect moveOriginalRect;
 @property (nonatomic, assign) NSPoint moveOriginalP1;
 @property (nonatomic, assign) NSPoint moveOriginalP2;
 @property (nonatomic, assign) NSRect moveOriginalBounds;
+@property (nonatomic, strong) NSMutableArray<NSArray<AgentshotShape *> *> *historyStack;
 @property (nonatomic, assign) BOOL finished;
 @property (nonatomic, assign) BOOL saved;
 - (instancetype)initWithFrame:(NSRect)frame handle:(void *)handle saveCopies:(BOOL)saveCopies;
@@ -1527,6 +1531,9 @@ static NSColor *shot_annotator_accent(void) {
     _selectedShape = nil;
     _editingTextShape = nil;
     _moving = NO;
+    _resizing = NO;
+    _gestureSnapshotRecorded = NO;
+    _historyStack = [NSMutableArray array];
     _finished = NO;
     _saved = NO;
     [self computeImageRect];
@@ -1917,7 +1924,7 @@ static NSColor *shot_annotator_accent(void) {
         NSString *title = info[@"title"];
         BOOL active = action <= 4 && action == (NSInteger)self.tool;
         BOOL primary = action == AgentshotActionSave;
-        BOOL disabled = action == AgentshotActionUndo && self.shapes.count == 0;
+        BOOL disabled = action == AgentshotActionUndo && self.historyStack.count == 0 && !self.editingText;
 
         NSBezierPath *path = [NSBezierPath bezierPathWithRoundedRect:rect xRadius:6.0 yRadius:6.0];
         NSColor *fill = nil;
@@ -2073,32 +2080,93 @@ static CGFloat shot_distance_to_segment(NSPoint p, NSPoint a, NSPoint b) {
     return nil;
 }
 
+- (void)drawHandleAtPoint:(NSPoint)p color:(NSColor *)color {
+    const CGFloat hs = 9.0;
+    NSRect r = NSMakeRect(p.x - hs / 2.0, p.y - hs / 2.0, hs, hs);
+    NSBezierPath *path = [NSBezierPath bezierPathWithRoundedRect:r xRadius:2.0 yRadius:2.0];
+    [color setFill];
+    [path fill];
+    [[NSColor whiteColor] setStroke];
+    path.lineWidth = 1.0;
+    [path stroke];
+}
+
+- (NSInteger)handleAtViewPoint:(NSPoint)p forShape:(AgentshotShape *)shape {
+    if (shape == nil) {
+        return -1;
+    }
+    if (shape.kind == AgentshotShapeArrow) {
+        NSPoint a = [self viewPointFromImage:shape.p1];
+        NSPoint b = [self viewPointFromImage:shape.p2];
+        CGFloat da = hypot(p.x - a.x, p.y - a.y);
+        CGFloat db = hypot(p.x - b.x, p.y - b.y);
+        const CGFloat tol = 11.0;
+        if (da <= tol && da <= db) {
+            return 10;
+        }
+        if (db <= tol) {
+            return 11;
+        }
+        return -1;
+    }
+    if (shape.kind == AgentshotShapeBox || shape.kind == AgentshotShapeRedact) {
+        NSRect r = [self viewRectFromImage:shape.rect];
+        NSPoint corners[4] = {
+            NSMakePoint(NSMinX(r), NSMinY(r)), NSMakePoint(NSMaxX(r), NSMinY(r)),
+            NSMakePoint(NSMinX(r), NSMaxY(r)), NSMakePoint(NSMaxX(r), NSMaxY(r)),
+        };
+        NSInteger best = -1;
+        CGFloat best_d = 11.0;
+        for (int i = 0; i < 4; i++) {
+            CGFloat d = hypot(p.x - corners[i].x, p.y - corners[i].y);
+            if (d <= best_d) {
+                best_d = d;
+                best = i;
+            }
+        }
+        return best;
+    }
+    return -1;
+}
+
 - (void)drawSelectionHighlight {
     if (self.selectedShape == nil) {
+        return;
+    }
+    NSColor *sel = [NSColor colorWithSRGBRed:0.25 green:0.66 blue:1.0 alpha:1.0];
+    if (self.selectedShape.kind == AgentshotShapeArrow) {
+        NSPoint a = [self viewPointFromImage:self.selectedShape.p1];
+        NSPoint b = [self viewPointFromImage:self.selectedShape.p2];
+        NSBezierPath *line = [NSBezierPath bezierPath];
+        [line moveToPoint:a];
+        [line lineToPoint:b];
+        line.lineWidth = 1.5;
+        CGFloat dash[2] = {5.0, 3.0};
+        [line setLineDash:dash count:2 phase:0.0];
+        [sel setStroke];
+        [line stroke];
+        [self drawHandleAtPoint:a color:sel];
+        [self drawHandleAtPoint:b color:sel];
         return;
     }
     NSRect b = [self viewBoundsForShape:self.selectedShape];
     if (b.size.width < 4.0 && b.size.height < 4.0) {
         b = NSInsetRect(b, -5.0, -5.0);
     }
-    NSRect outline = NSInsetRect(b, -4.0, -4.0);
-    NSColor *sel = [NSColor colorWithSRGBRed:0.25 green:0.66 blue:1.0 alpha:1.0];
+    NSRect outline = (self.selectedShape.kind == AgentshotShapeText) ? NSInsetRect(b, -4.0, -4.0) : b;
     NSBezierPath *path = [NSBezierPath bezierPathWithRect:outline];
     path.lineWidth = 1.5;
     CGFloat dash[2] = {5.0, 3.0};
     [path setLineDash:dash count:2 phase:0.0];
     [sel setStroke];
     [path stroke];
-    const CGFloat hs = 5.0;
-    NSRect corners[4] = {
-        NSMakeRect(NSMinX(outline) - hs / 2.0, NSMinY(outline) - hs / 2.0, hs, hs),
-        NSMakeRect(NSMaxX(outline) - hs / 2.0, NSMinY(outline) - hs / 2.0, hs, hs),
-        NSMakeRect(NSMinX(outline) - hs / 2.0, NSMaxY(outline) - hs / 2.0, hs, hs),
-        NSMakeRect(NSMaxX(outline) - hs / 2.0, NSMaxY(outline) - hs / 2.0, hs, hs),
-    };
-    [sel setFill];
-    for (int i = 0; i < 4; i++) {
-        [[NSBezierPath bezierPathWithRect:corners[i]] fill];
+    if (self.selectedShape.kind == AgentshotShapeBox ||
+        self.selectedShape.kind == AgentshotShapeRedact) {
+        NSRect r = [self viewRectFromImage:self.selectedShape.rect];
+        [self drawHandleAtPoint:NSMakePoint(NSMinX(r), NSMinY(r)) color:sel];
+        [self drawHandleAtPoint:NSMakePoint(NSMaxX(r), NSMinY(r)) color:sel];
+        [self drawHandleAtPoint:NSMakePoint(NSMinX(r), NSMaxY(r)) color:sel];
+        [self drawHandleAtPoint:NSMakePoint(NSMaxX(r), NSMaxY(r)) color:sel];
     }
 }
 
@@ -2181,26 +2249,65 @@ static CGFloat shot_distance_to_segment(NSPoint p, NSPoint a, NSPoint b) {
     [shown drawAtPoint:NSMakePoint(x + pad_x, y + pad_y) withAttributes:attrs];
 }
 
+- (AgentshotShape *)cloneShape:(AgentshotShape *)shape {
+    AgentshotShape *copy = [[AgentshotShape alloc] init];
+    copy.kind = shape.kind;
+    copy.rect = shape.rect;
+    copy.p1 = shape.p1;
+    copy.p2 = shape.p2;
+    copy.colorRGB = shape.colorRGB;
+    copy.redactStyle = shape.redactStyle;
+    copy.text = [shape.text copy];
+    return copy;
+}
+
+- (NSArray<AgentshotShape *> *)snapshotShapes {
+    NSMutableArray<AgentshotShape *> *copy = [NSMutableArray arrayWithCapacity:self.shapes.count];
+    for (AgentshotShape *shape in self.shapes) {
+        [copy addObject:[self cloneShape:shape]];
+    }
+    return copy;
+}
+
+- (void)recordUndoSnapshot {
+    [self.historyStack addObject:[self snapshotShapes]];
+    if (self.historyStack.count > 100) {
+        [self.historyStack removeObjectAtIndex:0];
+    }
+}
+
 - (void)cycleRedactStyle {
     NSInteger next = (self.currentRedactStyle + 1) % 3;
     self.currentRedactStyle = next;
-    if (self.selectedShape != nil && self.selectedShape.kind == AgentshotShapeRedact) {
+    if (self.selectedShape != nil && self.selectedShape.kind == AgentshotShapeRedact &&
+        self.selectedShape.redactStyle != next) {
+        [self recordUndoSnapshot];
         self.selectedShape.redactStyle = next;
     }
     [self setNeedsDisplay:YES];
 }
 
 - (void)undoLast {
-    if (self.shapes.count == 0) {
+    if (self.historyStack.count == 0) {
         NSBeep();
         return;
     }
-    AgentshotShape *removed = self.shapes.lastObject;
-    if (removed == self.selectedShape) {
-        self.selectedShape = nil;
-        self.moving = NO;
+    NSArray<AgentshotShape *> *snapshot = self.historyStack.lastObject;
+    [self.historyStack removeLastObject];
+    NSMutableArray<AgentshotShape *> *restored =
+        [NSMutableArray arrayWithCapacity:snapshot.count];
+    for (AgentshotShape *shape in snapshot) {
+        [restored addObject:[self cloneShape:shape]];
     }
-    [self.shapes removeLastObject];
+    self.shapes = restored;
+    self.selectedShape = nil;
+    self.moving = NO;
+    self.resizing = NO;
+    self.dragging = NO;
+    self.editingTextShape = nil;
+    if (self.window != nil) {
+        [self.window invalidateCursorRectsForView:self];
+    }
     [self setNeedsDisplay:YES];
 }
 
@@ -2209,9 +2316,11 @@ static CGFloat shot_distance_to_segment(NSPoint p, NSPoint a, NSPoint b) {
         [self undoLast];
         return;
     }
+    [self recordUndoSnapshot];
     [self.shapes removeObjectIdenticalTo:self.selectedShape];
     self.selectedShape = nil;
     self.moving = NO;
+    self.resizing = NO;
     [self setNeedsDisplay:YES];
 }
 
@@ -2232,10 +2341,12 @@ static CGFloat shot_distance_to_segment(NSPoint p, NSPoint a, NSPoint b) {
     if (self.editingText) {
         // Keep typing: a new label picks up currentColorRGB on commit, and an existing label
         // being edited is recolored immediately.
-        if (self.editingTextShape != nil) {
+        if (self.editingTextShape != nil && self.editingTextShape.colorRGB != rgb) {
+            [self recordUndoSnapshot];
             self.editingTextShape.colorRGB = rgb;
         }
-    } else if (self.selectedShape != nil) {
+    } else if (self.selectedShape != nil && self.selectedShape.colorRGB != rgb) {
+        [self recordUndoSnapshot];
         self.selectedShape.colorRGB = rgb;
     }
     [self setNeedsDisplay:YES];
@@ -2317,13 +2428,17 @@ static CGFloat shot_distance_to_segment(NSPoint p, NSPoint a, NSPoint b) {
         stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
     if (self.editingTextShape != nil) {
         if (trimmed.length > 0) {
-            self.editingTextShape.text = trimmed;
+            if (![self.editingTextShape.text isEqualToString:trimmed]) {
+                [self recordUndoSnapshot];
+                self.editingTextShape.text = trimmed;
+            }
             self.selectedShape = self.editingTextShape;
         } else {
             NSBeep();
         }
         self.editingTextShape = nil;
     } else if (trimmed.length > 0) {
+        [self recordUndoSnapshot];
         AgentshotShape *shape = [[AgentshotShape alloc] init];
         shape.kind = AgentshotShapeText;
         shape.p1 = self.textAnchorImage;
@@ -2464,6 +2579,23 @@ static CGFloat shot_distance_to_segment(NSPoint p, NSPoint a, NSPoint b) {
         return;
     }
     if (self.tool == AgentshotToolSelect) {
+        if (self.selectedShape != nil) {
+            NSInteger handle = [self handleAtViewPoint:p forShape:self.selectedShape];
+            if (handle >= 0) {
+                self.resizing = YES;
+                self.resizeHandle = handle;
+                self.moving = NO;
+                self.gestureSnapshotRecorded = NO;
+                self.dragStartView = p;
+                self.moveOriginalRect = self.selectedShape.rect;
+                self.moveOriginalP1 = self.selectedShape.p1;
+                self.moveOriginalP2 = self.selectedShape.p2;
+                self.moveOriginalBounds = [self imageBoundsForShape:self.selectedShape];
+                [[NSCursor crosshairCursor] set];
+                [self setNeedsDisplay:YES];
+                return;
+            }
+        }
         AgentshotShape *hit = [self hitTestShape:p];
         if (hit != nil && hit.kind == AgentshotShapeText && event.clickCount >= 2) {
             [self beginEditingExistingText:hit];
@@ -2471,11 +2603,13 @@ static CGFloat shot_distance_to_segment(NSPoint p, NSPoint a, NSPoint b) {
         }
         self.selectedShape = hit;
         self.moving = (hit != nil);
+        self.resizing = NO;
         if (self.window != nil) {
             [self.window invalidateCursorRectsForView:self];
         }
         if (hit != nil) {
             self.dragStartView = p;
+            self.gestureSnapshotRecorded = NO;
             self.moveOriginalRect = hit.rect;
             self.moveOriginalP1 = hit.p1;
             self.moveOriginalP2 = hit.p2;
@@ -2496,6 +2630,59 @@ static CGFloat shot_distance_to_segment(NSPoint p, NSPoint a, NSPoint b) {
 }
 
 - (void)mouseDragged:(NSEvent *)event {
+    if (self.resizing && self.selectedShape != nil) {
+        NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];
+        double dx = (p.x - self.dragStartView.x) / self.viewScale;
+        double dy = (p.y - self.dragStartView.y) / self.viewScale;
+        if (!self.gestureSnapshotRecorded && (dx != 0.0 || dy != 0.0)) {
+            [self recordUndoSnapshot];
+            self.gestureSnapshotRecorded = YES;
+        }
+        if (!self.gestureSnapshotRecorded) {
+            return;
+        }
+        AgentshotShape *shape = self.selectedShape;
+        if (shape.kind == AgentshotShapeBox || shape.kind == AgentshotShapeRedact) {
+            NSRect o = self.moveOriginalRect;
+            double min_w = fmin(4.0, o.size.width);
+            double min_h = fmin(4.0, o.size.height);
+            double left = o.origin.x;
+            double top = o.origin.y;
+            double right = o.origin.x + o.size.width;
+            double bottom = o.origin.y + o.size.height;
+            if (self.resizeHandle == 0) {
+                double nx = fmax(0.0, fmin(right - min_w, left + dx));
+                double ny = fmax(0.0, fmin(bottom - min_h, top + dy));
+                shape.rect = NSMakeRect(nx, ny, right - nx, bottom - ny);
+            } else if (self.resizeHandle == 1) {
+                double nr = fmax(left + min_w, fmin((double)self.imageWidth, right + dx));
+                double ny = fmax(0.0, fmin(bottom - min_h, top + dy));
+                shape.rect = NSMakeRect(left, ny, nr - left, bottom - ny);
+            } else if (self.resizeHandle == 2) {
+                double nx = fmax(0.0, fmin(right - min_w, left + dx));
+                double nb = fmax(top + min_h, fmin((double)self.imageHeight, bottom + dy));
+                shape.rect = NSMakeRect(nx, top, right - nx, nb - top);
+            } else {
+                double nr = fmax(left + min_w, fmin((double)self.imageWidth, right + dx));
+                double nb = fmax(top + min_h, fmin((double)self.imageHeight, bottom + dy));
+                shape.rect = NSMakeRect(left, top, nr - left, nb - top);
+            }
+        } else if (shape.kind == AgentshotShapeArrow) {
+            double x = fmax(0.0, fmin((double)self.imageWidth,
+                                      (self.resizeHandle == 10 ? self.moveOriginalP1.x : self.moveOriginalP2.x) + dx));
+            double y = fmax(0.0, fmin((double)self.imageHeight,
+                                      (self.resizeHandle == 10 ? self.moveOriginalP1.y : self.moveOriginalP2.y) + dy));
+            if (self.resizeHandle == 10) {
+                shape.p1 = NSMakePoint(x, y);
+                shape.p2 = self.moveOriginalP2;
+            } else {
+                shape.p2 = NSMakePoint(x, y);
+                shape.p1 = self.moveOriginalP1;
+            }
+        }
+        [self setNeedsDisplay:YES];
+        return;
+    }
     if (self.moving && self.selectedShape != nil) {
         NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];
         CGFloat dx = (p.x - self.dragStartView.x) / self.viewScale;
@@ -2513,6 +2700,13 @@ static CGFloat shot_distance_to_segment(NSPoint p, NSPoint a, NSPoint b) {
         }
         dx = fmax(min_dx, fmin(max_dx, dx));
         dy = fmax(min_dy, fmin(max_dy, dy));
+        if (!self.gestureSnapshotRecorded) {
+            if (dx == 0.0 && dy == 0.0) {
+                return;
+            }
+            [self recordUndoSnapshot];
+            self.gestureSnapshotRecorded = YES;
+        }
         AgentshotShape *shape = self.selectedShape;
         switch (shape.kind) {
         case AgentshotShapeBox:
@@ -2542,6 +2736,14 @@ static CGFloat shot_distance_to_segment(NSPoint p, NSPoint a, NSPoint b) {
 }
 
 - (void)mouseUp:(NSEvent *)event {
+    if (self.resizing) {
+        self.resizing = NO;
+        if (self.window != nil) {
+            [self.window invalidateCursorRectsForView:self];
+        }
+        [[NSCursor pointingHandCursor] set];
+        return;
+    }
     if (self.moving) {
         self.moving = NO;
         if (self.window != nil) {
@@ -2566,6 +2768,7 @@ static CGFloat shot_distance_to_segment(NSPoint p, NSPoint a, NSPoint b) {
     if (self.tool == AgentshotToolBox || self.tool == AgentshotToolRedact) {
         NSRect r = NSMakeRect(fmin(a.x, b.x), fmin(a.y, b.y), fabs(b.x - a.x), fabs(b.y - a.y));
         if (r.size.width >= 2.0 && r.size.height >= 2.0) {
+            [self recordUndoSnapshot];
             AgentshotShape *shape = [[AgentshotShape alloc] init];
             shape.kind = self.tool == AgentshotToolRedact ? AgentshotShapeRedact : AgentshotShapeBox;
             shape.rect = r;
@@ -2577,6 +2780,7 @@ static CGFloat shot_distance_to_segment(NSPoint p, NSPoint a, NSPoint b) {
         }
     } else if (self.tool == AgentshotToolArrow) {
         if (hypot(b.x - a.x, b.y - a.y) >= 4.0) {
+            [self recordUndoSnapshot];
             AgentshotShape *shape = [[AgentshotShape alloc] init];
             shape.kind = AgentshotShapeArrow;
             shape.p1 = a;

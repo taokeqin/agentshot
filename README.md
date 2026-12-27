@@ -1,35 +1,37 @@
 # agentshot
 
-一个 **agent-first 的 macOS 截图 CLI**，用 [Blood](https://github.com/anomalyco/blood) 编写，系统能力通过一个很薄的 Objective-C / ScreenCaptureKit 桥接层调用。
+English | [简体中文](README.zh-CN.md)
 
-设计目标：默认不需要人交互，每条命令输出一个 JSON 对象，返回稳定的退出码、绝对路径、像素尺寸、缩放比例和 SHA-256，agent 可以「枚举 → 精确选择 → 捕获 → 标注/遮挡 → 校验」一气呵成。
+An **agent-first macOS screenshot CLI** written in [Blood](https://github.com/anomalyco/blood), with system capabilities provided by a thin Objective-C / ScreenCaptureKit bridge.
+
+Design goal: non-interactive by default. Every command outputs one JSON object with stable exit codes, an absolute path, pixel dimensions, scale, and SHA-256, so an agent can go from **enumerate → select precisely → capture → annotate/redact → verify** in one flow.
 
 ## Samples
 
-交互式标注编辑器（`agentshot pick`，示例页面为 [anomalyco/blood](https://github.com/anomalyco/blood)）：
+The interactive annotation editor (`agentshot pick`, demoed on the [anomalyco/blood](https://github.com/anomalyco/blood) page):
 
 ![agentshot annotation editor](assets/sample-editor.png)
 
-导出结果：彩色 Box / Arrow / Text，以及 Solid / Stripes / Dots 三种不透明 Redact 样式：
+Exported result: colored Box / Arrow / Text annotations plus the three opaque Redact styles Solid / Stripes / Dots:
 
 ![agentshot annotated output](assets/sample-output.png)
 
-当前状态：**M0–M3 完成**
+Current status: **M0–M3 complete**
 
-- [x] `doctor`：系统、架构、签名/权限自检
-- [x] `displays`：枚举显示器（points、pixel 尺寸、scale、rotation、主屏）
-- [x] `windows`：枚举屏幕上的窗口（id、app、title、bounds、layer），支持 `--app` / `--title` / `--all-layers`
-- [x] `capture`：主屏 / 指定显示器 / 指定窗口 / 指定区域 → PNG 和/或剪贴板，可叠加确定性标注
-- [x] 标注：`--redact`（实心遮挡）、`--box`（边框）、`--arrow`（箭头）、`--text`（文字）
-- [x] `annotate`：对已有图片执行同一套标注
-- [x] `pick`：冻结当前显示器画面；拖拽选区或点击窗口（悬停高亮），直接进入标注编辑器
-- [x] 手动标注编辑器：框选/箭头/实心遮挡/文字，支持撤销、放大预览，保存时应用标注
-- [x] `menubar`：菜单栏常驻；全局热键 `⌘⇧2` 唤起选区；全屏捕获；两个入口都先进入标注编辑器，再保存 PNG/剪贴板
-- [x] 统一 JSON 响应与错误格式、稳定退出码
+- [x] `doctor`: OS, architecture, signing and permission self-check
+- [x] `displays`: enumerate displays (points, pixel size, scale, rotation, main display)
+- [x] `windows`: enumerate on-screen windows (id, app, title, bounds, layer), with `--app` / `--title` / `--all-layers`
+- [x] `capture`: main display / specific display / specific window / screen rect → PNG and/or clipboard, with deterministic annotations
+- [x] Annotations: `--redact` (opaque redaction), `--box` (outline), `--arrow` (arrow), `--text` (text)
+- [x] `annotate`: apply the same annotations to an existing image
+- [x] `pick`: freeze the current display; drag a region or click a window (hover highlights it), then go straight into the annotation editor
+- [x] Manual annotation editor: box / arrow / opaque redaction / text, with undo and enlarged preview; annotations are applied on save
+- [x] `menubar`: menu bar agent; global hotkey `⌘⇧2` opens the picker; full-screen capture; both paths open the annotation editor and then save PNG / clipboard
+- [x] Unified JSON responses and error format, stable exit codes
 
-## 构建与测试
+## Build & Test
 
-需要 macOS 15.2+（`--rect` 依赖 `SCScreenshotManager captureImageInRect:`）、Blood 0.0.22+ 与 Xcode Command Line Tools。
+Requires macOS 15.2+ (`--rect` relies on `SCScreenshotManager captureImageInRect:`), Blood 0.0.22+, and Xcode Command Line Tools.
 
 ```sh
 cd ~/Code/opensource/agentshot
@@ -38,54 +40,54 @@ blood test
 blood lint
 blood build agentshot.main -o agentshot
 
-# 可选：加入 PATH
+# Optional: add to PATH
 ln -sf "$PWD/agentshot" ~/.local/bin/agentshot
 ```
 
-## 用法
+## Usage
 
 ```sh
-agentshot doctor --json                     # 权限、系统版本、可执行文件路径
-agentshot displays --json                   # 显示器列表
-agentshot windows --json                    # 可见窗口，按从前到后排序（默认只含 layer 0）
-agentshot windows --app Safari --json       # 大小写不敏感的子串过滤
+agentshot doctor --json                     # permissions, OS version, executable path
+agentshot displays --json                   # display list
+agentshot windows --json                    # visible windows, front-to-back (layer 0 by default)
+agentshot windows --app Safari --json       # case-insensitive substring filter
 agentshot windows --title order --json
-agentshot windows --all-layers --json       # 包含菜单栏、Dock 等图层
+agentshot windows --all-layers --json       # include menu bar, Dock, and other layers
 
-# 捕获目标（多选一；默认主屏）
+# Capture targets (choose one; main display by default)
 agentshot capture --full --out /tmp/a.png --json
 agentshot capture --display 1 --out /tmp/a.png --json
 agentshot capture --window 4231 --out /tmp/a.png --json
 agentshot capture --window-title "Pricing" --app Chrome --out /tmp/a.png --json
-agentshot capture --app Safari --out /tmp/a.png --json          # 该 app 最前面的窗口
+agentshot capture --app Safari --out /tmp/a.png --json          # frontmost window of that app
 agentshot capture --frontmost-window --out /tmp/a.png --json
 agentshot capture --rect 100,80,900,600 --out /tmp/a.png --json
 
-# 屏幕坐标直接标注（无需手算 pixels；匹配 windows/displays/--rect 的 points）
+# Annotate directly in screen coordinates (no manual pixel math; matches points from windows/displays/--rect)
 agentshot capture --frontmost-window --out /tmp/a.png --json \
   --annotate-space screen --redact 100,80,200,60 --box 100,220,300,120 \
   --arrow 400,300,700,200 --text 420,230,"Check this" --color "#0A84FF"
 
-# 对已有图片用 image-relative points 标注（scale = pixels per point）
+# Annotate an existing image with image-relative points (scale = pixels per point)
 agentshot annotate /tmp/a.png --annotate-space points --scale 2 \
   --box 10,10,100,40 --color 00A6FF --out /tmp/b.png --json
 
-# 给 agent 的结构化命令/选项 schema
+# Machine-readable command/option schema for agents
 agentshot help --json
 
-# 输出与附加选项
-agentshot capture --full --clipboard --json                    # 只进剪贴板
-agentshot capture --full --out /tmp/a.png --clipboard --json   # 同时写文件与剪贴板
+# Output and extra options
+agentshot capture --full --clipboard --json                    # clipboard only
+agentshot capture --full --out /tmp/a.png --clipboard --json   # write file and copy to clipboard
 agentshot capture --rect 0,0,400,200 --cursor --out /tmp/a.png --json
 
-# 捕获时直接标注（标注坐标是输出图片的像素坐标）
+# Annotate during capture (annotation coordinates are output image pixels)
 agentshot capture --window 4231 --out /tmp/a.png --json \
   --redact 40,40,300,80 \
   --box 400,40,300,180 \
   --arrow 80,500,420,400 \
   --text 420,280,"Check order #1024, total" --font-size 30
 
-# 对已有图片标注（输入支持 ImageIO 可解码的格式，输出始终是 PNG）
+# Annotate an existing image (input supports any ImageIO-decodable format; output is always PNG)
 agentshot annotate /tmp/a.png \
   --redact 600,500,200,100 \
   --text 20,700,"中文标注：请检查" --font-size 40 \
@@ -93,94 +95,94 @@ agentshot annotate /tmp/a.png \
 
 agentshot annotate /tmp/a.png --box 10,10,100,100 --clipboard --json
 
-# 交互式选区：冻结屏幕 → 拖拽选区或点击窗口 → 进入标注编辑器 → 保存 / 取消
+# Interactive picker: freeze screen → drag region or click window → annotation editor → Save / Cancel
 agentshot pick --out /tmp/picked.png --json
 agentshot pick --display 1 --clipboard --json
 
-# 菜单栏常驻（前台进程，Ctrl+C 或菜单 Quit 退出）
+# Menu bar agent (foreground process; quit with Ctrl+C or the menu's Quit item)
 agentshot menubar --dir ~/Pictures/agentshot
 ```
 
-所有命令都接受 `--json`（无实际作用：stdout 始终是 JSON）。`help` / `--help` 与 `version` / `--version` 输出纯文本。
+All commands accept `--json` (a no-op: stdout is always JSON). `help` / `--help` and `version` / `--version` print plain text.
 
-### 交互式选区 `pick`
+### Interactive Picker `pick`
 
-- 仅在选定显示器（默认主屏）上显示覆盖层；画面在交互前冻结，所见即所得。
-- **拖拽选区**：松开鼠标即进入标注编辑器（见下节）；选区小于 2×2 points 会被忽略并提示。
-- **点击窗口**：鼠标悬停到普通窗口上会高亮窗口边框并显示 `App — 标题`，单击即可捕获该窗口（走 ScreenCaptureKit 单窗口捕获，忽略阴影，仅该窗口内容），然后进入同一个标注编辑器。未命中窗口的单击只响提示音，不会误判为选区。
-- 在选区阶段按 `Esc` 或在编辑器按 `Esc` 都会取消整个捕获（返回 `error.code = "cancelled"`，exit `6`，不写文件）。
-- 输出 JSON 与 `capture` 相同，但 `command` 为 `"pick"`：选区域时 `target.kind = "rect"`（全局 points）；点窗口时 `target.kind = "window"`，带 `window_id` / `app` / `title`。`width`/`height` 是最终带标注的 PNG 像素尺寸。
-- 同样的结果总可以用非交互命令实现：`agentshot capture --rect X,Y,W,H --out ...` 或 `agentshot capture --window ID --out ...`（再 `annotate` 或直接传 `--redact` 等）。
+- Shows the overlay only on the selected display (main display by default); the screen is frozen before interaction, so what you see is what you get.
+- **Drag a region**: releasing the mouse opens the annotation editor (see below); a selection smaller than 2×2 points is ignored with a beep.
+- **Click a window**: hovering over a normal window highlights its border and shows `App — Title`; clicking captures that window (via ScreenCaptureKit single-window capture, ignoring shadows and capturing only that window's content), then opens the same annotation editor. A click that does not hit a window only beeps and is never treated as a region selection.
+- Pressing `Esc` during region selection, or `Esc` in the editor, cancels the whole capture (`error.code = "cancelled"`, exit `6`, no file written).
+- The output JSON matches `capture`, except `command` is `"pick"`: for a region selection `target.kind = "rect"` with global points; for a window click `target.kind = "window"` with `window_id` / `app` / `title`. `width`/`height` are the final annotated PNG pixel dimensions.
+- The same result can always be produced with non-interactive commands: `agentshot capture --rect X,Y,W,H --out ...` or `agentshot capture --window ID --out ...` (then `annotate`, or pass `--redact` etc. directly).
 
-### 手动标注编辑器
+### Manual Annotation Editor
 
-`pick` 和 `menubar` 的 `Capture Area…` / `Capture Full Screen` 捕获后会进入全屏标注编辑器：截图居中显示在深色背景上（小图按 1:1 像素展示，大图等比缩小），所有标注先在预览中实时绘制。
+`pick` and the `Capture Area…` / `Capture Full Screen` entries in `menubar` open a full-screen annotation editor after capture: the screenshot is centered on a dark background (small images at 1:1 pixels, large images scaled proportionally), and all annotations are drawn live in the preview first.
 
-**底部**有可点击工具栏（避开 MacBook 顶部摄像头/刘海；当前工具红色高亮；`Save` 白色高亮；无可撤销标注时 `Undo` 置灰）：
+The clickable toolbar sits at the **bottom** of the screen (away from the MacBook camera/notch; the active tool is highlighted red, `Save` is highlighted white, and `Undo` is dimmed when there is nothing to undo):
 
-| 工具栏按钮 | 快捷键（可选） | 作用 |
+| Toolbar button | Shortcut (optional) | Action |
 |---|---|---|
-| `Select` | `V` | 选择/移动工具（手形指针）：点击已有标注选中；拖拽移动；`Box`/`Redact` 拖四角控制点缩放；`Arrow` 拖两端控制点旋转/缩放；双击文字编辑内容；`Delete` 删除选中项（文字暂不支持拖拽缩放） |
-| `Box` | `B` | 矩形边框工具（红色 4 px 描边） |
-| `Arrow` | `A` | 箭头工具（按住拖拽，起点为箭尾、松手处为箭头） |
-| `Redact` | `R` | 不透明遮挡工具（默认 `Stripes` 斜纹 + 当前颜色；点 `Pattern: ...` 按钮切换 Solid / Stripes / Dots；永远最后绘制） |
-| `Text` | `T` | 文字工具：点击定位 → 输入单行文字 → `Enter` 加入 |
-| `Undo` | `⌫` / `Delete` / `⌘Z` | 撤销上一步操作（快照式：创建、删除、移动、缩放、旋转、改色、切 Pattern、改文字都可撤销；无 Redo） |
-| `Save` / `Save & Copy` | `Enter` / 小键盘 `Enter` | 保存最终 PNG（带全部标注）。菜单栏流程及 `pick --clipboard` 下按钮显示为 `Save & Copy`：写文件并复制到剪贴板 |
-| `Cancel` | `Esc` | 取消整个捕获，不写文件 |
+| `Select` | `V` | Select/move tool (hand cursor): click an annotation to select it; drag to move; drag the four corner handles of `Box`/`Redact` to resize; drag either endpoint of `Arrow` to rotate/scale; double-click text to edit its wording; `Delete` removes the selected item (text resize is not supported yet) |
+| `Box` | `B` | Rectangle outline tool (red 4 px stroke) |
+| `Arrow` | `A` | Arrow tool (click-drag: press at the tail, release at the arrowhead) |
+| `Redact` | `R` | Opaque redaction tool (defaults to `Stripes` + current color; click the `Pattern: ...` button to cycle Solid / Stripes / Dots; always drawn last) |
+| `Text` | `T` | Text tool: click to place → type one line of text → `Enter` adds it |
+| `Undo` | `⌫` / `Delete` / `⌘Z` | Undo the previous action (snapshot-based: create, delete, move, resize, rotate, recolor, pattern change, and text edits are all undoable; no Redo) |
+| `Save` / `Save & Copy` | `Enter` / keypad `Enter` | Save the final PNG with all annotations. In the menu bar flow and with `pick --clipboard`, the button reads `Save & Copy`: write the file and copy it to the clipboard |
+| `Cancel` | `Esc` | Cancel the whole capture without writing a file |
 
-- **颜色选择**：工具栏上方有 `Color` 色板（红 / 橙 / 黄 / 绿 / 蓝 / 紫 / 白，当前颜色带白色外圈）。新建的 `Box`、`Arrow`、`Text` 使用当前颜色；选中已有标注（包括文字）后点色板可直接改色；正在输入文字时点色板不会打断输入，而是立即改变这段文字的最终颜色；`Redact` 也接受色板着色（默认斜纹 + 当前颜色，不再强制全黑）；选中 Redact 或选中已有遮挡时，色板右侧出现 `Pattern: Stripes` 按钮，点击循环切换 Solid / Stripes / Dots。Solid 用纯色填充，Stripes/Dots 由所选颜色派生深色底 + 强调色图案；三种样式都逐像素不透明覆盖，不读取原图内容、也不提供模糊/马赛克。文字是**实心纯色、无描边**（系统常规字重），预览与导出 PNG 一致。
-- **文字内容编辑**：`Select` 工具下双击已有文字可修改内容（输入框预填原文本，`Enter` 确认、`Esc` 取消并保留原文）；选中文字后下方提示会显示该操作。
-- `Select` 模式下图片区域鼠标指针为**手形**（拖拽移动时变为闭合手形），其他绘图工具为十字准星。
-- 色板上方有一行操作提示（默认提示选工具拖拽；`Select` 提示选中/拖动/改色；输入文字时提示 `Enter` 添加 / `Esc` 取消 / `⌘V` 粘贴 / `⌫` 删除）。
-- 标题栏、色板、提示和工具栏都放在屏幕底部，避开顶部刘海/摄像头和系统菜单栏；截图预览顶部保留 44 pt 安全边距。
-- 拖出的框/箭头/遮挡会按内部分组顺序重绘，保证**预览与最终输出一致**（`box → arrow → text → redact`）。
-- 标注坐标在内部换算为**图片像素**；保存时复用与非交互 `annotate` 完全相同的 C 绘制函数，因此线宽、颜色、文字描边和遮挡语义一致。
-- 文本是编辑器内自绘的单行输入，并接入 macOS 输入上下文（`NSTextInputClient`）：支持标准键盘布局和系统输入法（如微信输入法、Chime 拼音、系统拼音/日文/韩文等），候选词窗口会跟随光标位置弹出；未上屏的组字（marked text）在输入胶囊里以黄色下划线预览，上屏后进入文本；同时支持 `⌫` 删除、`⌘V` 粘贴任意 Unicode。暂不支持换行/多行、光标移动和选区。
-- **变换**：`Box`/`Redact` 选中后拖四角控制点改变大小（保持对角锚点、限制最小 4px 且不出图）；`Arrow` 选中后拖首/尾两个端点即可旋转或改变长度（箭头方向自动跟随）；`Text` 目前只能移动/改色/双击改内容，暂不支持缩放，需要时删除重加即可。
-- 关闭编辑器后（保存或取消）窗口直接销毁；目前不支持裁剪/马赛克或保存后重新编辑。
+- **Color selection**: above the toolbar is a `Color` palette (red / orange / yellow / green / blue / purple / white; the active color has a white ring). New `Box`, `Arrow`, and `Text` annotations use the current color; selecting an existing annotation (including text) and clicking a swatch recolors it directly; clicking a swatch while typing does not interrupt input, but immediately changes the final color of the text being typed; `Redact` also accepts palette colors (defaults to Stripes + current color instead of forcing black); when Redact is selected or an existing redaction is selected, a `Pattern: Stripes` button appears to the right of the palette and cycles Solid / Stripes / Dots. Solid fills with a flat color; Stripes/Dots derive a dark base + accent pattern from the selected color; all three styles overwrite every pixel opaquely and never read the underlying image, and blur/mosaic are intentionally not offered. Text is **solid color with no outline** (system regular weight), and the preview matches the exported PNG.
+- **Editing text content**: in `Select` mode, double-click existing text to edit its wording (the input pill is pre-filled with the original text; `Enter` confirms, `Esc` cancels and keeps the original). With text selected, the hint line below shows this action.
+- In `Select` mode, the mouse pointer over the image is a **hand** (closed hand while dragging); other drawing tools use a crosshair.
+- A hint line sits above the color palette (by default it prompts you to pick a tool and drag; in `Select` it shows select/drag/recolor hints; while typing it shows `Enter` adds / `Esc` cancels / `⌘V` paste / `⌫` delete).
+- The header, color palette, hint, and toolbar are all placed at the bottom of the screen, avoiding the top notch/camera and the system menu bar; the screenshot preview keeps a 44 pt top safe margin.
+- Drawn boxes/arrows/redactions are redrawn in the internal grouping order so the **preview and final output match** (`box → arrow → text → redact`).
+- Annotation coordinates are converted internally to **image pixels**; saving reuses the exact same C drawing functions as non-interactive `annotate`, so stroke widths, colors, text styling, and redaction semantics are identical.
+- Text uses a custom single-line editor inside the view backed by the macOS input context (`NSTextInputClient`): standard keyboard layouts and system input methods (e.g. WeType, Chime Pinyin, system Pinyin/Japanese/Korean, etc.) are supported, and the candidate window follows the caret. Uncommitted composition (marked text) is previewed with a yellow underline in the input pill and enters the text once committed; `⌫` deletes, and `⌘V` pastes arbitrary Unicode. Newlines/multiline, caret movement, and selection are not supported yet.
+- **Transformations**: select a `Box`/`Redact` and drag any corner handle to resize (the opposite corner stays anchored, minimum 4 px, clamped to the image); select an `Arrow` and drag either endpoint to rotate or change its length (the arrow direction follows automatically); `Text` can currently only be moved, recolored, or edited by double-click, not resized — delete and re-add it if needed.
+- Closing the editor (save or cancel) destroys the window; cropping/mosaic and reopening saved images for editing are not supported yet.
 
-### 菜单栏 `menubar`
+### Menu Bar `menubar`
 
-- 启动后在菜单栏添加 `agentshot` 图标，并注册全局热键 `⌘⇧2`。进程保持前台运行直到菜单 Quit / Ctrl+C。
-- 菜单项：
-  - `Capture Area…   ⌘⇧2`：打开 `pick` 覆盖层，选区后在标注编辑器确认，`Save & Copy` 保存 PNG 并复制到剪贴板
-  - `Capture Full Screen`：捕获主屏并直接进入标注编辑器，`Save & Copy` 保存 PNG 并复制到剪贴板
-  - `Reveal Last Screenshot`：在 Finder 中显示最近一次保存的文件
+- Adds an `agentshot` icon to the menu bar and registers the global hotkey `⌘⇧2`. The process keeps running in the foreground until Quit / Ctrl+C.
+- Menu items:
+  - `Capture Area…   ⌘⇧2`: opens the `pick` overlay; after selecting a region, confirm in the annotation editor with `Save & Copy` to save the PNG and copy it to the clipboard
+  - `Capture Full Screen`: captures the main display and opens the annotation editor; `Save & Copy` saves the PNG and copies it to the clipboard
+  - `Reveal Last Screenshot`: reveals the most recently saved file in Finder
   - `Quit agentshot`
-- 文件保存到 `--dir`（默认 `~/Pictures/agentshot/`），命名 `agentshot-YYYYMMDD-HHMMSS.png`，同秒重名自动加 `-2` 等后缀。
-- 菜单栏的 `Capture Area…` 同样支持拖拽选区或点击窗口；点击窗口后会在标注编辑器里编辑该窗口截图。
-- 保存成功播放系统 `Tink` 提示音；失败时 `NSBeep` 并把原因写到 stderr；编辑器里按 `Esc` 取消不提示错误。
-- 截图在进入编辑器前已冻结；编辑器不修改屏幕内容，注释只画在输出图片上。
-- 需要宿主进程拥有屏幕录制权限；从终端运行会复用终端（或运行 agent）的权限。
+- Files are saved to `--dir` (default `~/Pictures/agentshot/`) as `agentshot-YYYYMMDD-HHMMSS.png`; collisions within the same second get a `-2` and so on suffix.
+- `Capture Area…` also supports dragging a region or clicking a window; after clicking a window, the editor edits that window's capture.
+- A successful save plays the system `Tink` sound; failures use `NSBeep` and write the reason to stderr; pressing `Esc` in the editor cancels without an error.
+- The screenshot is frozen before entering the editor; the editor never changes screen contents — annotations are only drawn into the output image.
+- Requires Screen Recording permission for the host process; when launched from a terminal it reuses the terminal's (or hosting agent app's) permission.
 
-## 标注语义
+## Annotation Semantics
 
-标注参数在 `capture` 与 `annotate` 中完全一致，均可重复传入：
+Annotation options are identical in `capture` and `annotate`, and may be repeated:
 
-| 参数 | 含义 |
+| Option | Meaning |
 |---|---|
-| `--redact X,Y,W,H` | **不透明**矩形遮挡，样式由 `--redact-style`/`--redact-color` 控制（CLI 默认仍是纯黑实心，兼容旧行为）。不提供模糊/马赛克（模糊/像素化仍可能被还原）。坐标按整像素向外扩展，保证边缘像素也完全不透明 |
-| `--box X,Y,W,H` | 红色边框矩形（4 px 线宽） |
-| `--arrow X1,Y1,X2,Y2` | 从 `(X1,Y1)` 指向 `(X2,Y2)` 的红色箭头（6 px 线宽 + 实心箭头），两端不能重合 |
-| `--text X,Y,TEXT` | 纯色文字（默认红色，系统常规字重，**无描边**）；`(X,Y)` 是文字包围盒左上角。第二个逗号之后的内容原样保留（可包含逗号和空格），不支持换行 |
-| `--font-size N` | 文字像素大小，范围 `(0, 512]`，默认 `32` |
-| `--redact-style solid\|stripes\|dots` | 遮挡样式：`solid` 纯色（默认）、`stripes` 不透明斜纹、`dots` 不透明圆点 |
-| `--redact-color RRGGBB\|#RRGGBB` | 遮挡颜色，CLI 默认 `000000`；条纹/圆点会从该色派生深色底 + 强调色 |
+| `--redact X,Y,W,H` | **Opaque** rectangle redaction; style is controlled by `--redact-style` / `--redact-color` (the CLI still defaults to pure black solid for backward compatibility). Blur/mosaic are not offered (blur/pixelation may still be recoverable). Coordinates expand outward to whole pixels so edge pixels are fully opaque too |
+| `--box X,Y,W,H` | Red outline rectangle (4 px stroke) |
+| `--arrow X1,Y1,X2,Y2` | Red arrow from `(X1,Y1)` pointing at `(X2,Y2)` (6 px stroke + solid arrowhead); endpoints must differ |
+| `--text X,Y,TEXT` | Solid color text (default red, system regular weight, **no outline**); `(X,Y)` is the top-left corner of the text bounding box. Content after the second comma is preserved verbatim (may include commas and spaces); newlines are not supported |
+| `--font-size N` | Text size in pixels, range `(0, 512]`, default `32` |
+| `--redact-style solid\|stripes\|dots` | Redaction style: `solid` (default), `stripes` opaque diagonal stripes, `dots` opaque dots |
+| `--redact-color RRGGBB\|#RRGGBB` | Redaction color; CLI default `000000`; stripes/dots derive a dark base + accent color from it |
 
-- 默认坐标是**图片像素**，原点在图片左上角，与 capture 返回的 `width`/`height` 一致。
-- `capture --annotate-space screen`：标注坐标与 `windows`/`displays`/`--rect` 一致，使用**全局屏幕 points**；按目标原点与实际 `scale` 自动换算成像素（`--font-size` 也按 points 解释，默认 16pt；默认像素模式仍为 32px）。
-- `annotate --annotate-space points --scale N`：坐标相对输入图片左上角，单位为 points，`--scale` 是 pixels/point（必填）。
-- `--color RRGGBB|#RRGGBB` 作用于 `box`/`arrow`/`text`（默认 `FF3B30`）；遮挡用单独的 `--redact-style` / `--redact-color`（CLI 默认 `solid` + `000000`；交互编辑器默认 `stripes` + 当前色）。文字为实心纯色无描边。
-- `--window-title TEXT` / `--frontmost-window` / `--app TEXT` 按 CGWindowList 前后顺序取第一个匹配的 on-screen layer-0 窗口；`--app` 可单独使用（该 app 最前面的窗口），也可与 `--window-title` 组合过滤。
-- 所有 capture 响应里的 `target` 现在都带 `x`/`y`/`width`/`height`（全局 screen points），配合 `scale` 可直接做换算；输出 `width`/`height` 仍是图片像素。
-- 渲染顺序固定：`--box` → `--arrow` → `--text` → `--redact`。**遮挡永远最后绘制**，不会被任何标注盖住或露出。
-- `annotate` 要求至少一个标注参数；输入只读，不会修改原图；输出路径可与输入相同（原子写入）。
-- 线宽和字体当前是固定的；`--text` 使用系统字体并支持中文回退。交互编辑器里 Box/Arrow/Text 可选颜色，文字为实心纯色无描边。
+- Default coordinates are **image pixels** with the origin at the top-left of the image, matching capture's `width`/`height`.
+- `capture --annotate-space screen`: annotation coordinates match `windows`/`displays`/`--rect` and use **global screen points**; they are converted to pixels using the target origin and actual `scale` (`--font-size` is also interpreted in points, default 16 pt; the default pixel mode remains 32 px).
+- `annotate --annotate-space points --scale N`: coordinates are relative to the top-left of the input image in points; `--scale` is pixels per point (required).
+- `--color RRGGBB|#RRGGBB` applies to `box`/`arrow`/`text` (default `FF3B30`); redaction uses the separate `--redact-style` / `--redact-color` flags (CLI default `solid` + `000000`; interactive editor default `stripes` + current color). Text is solid color with no outline.
+- `--window-title TEXT` / `--frontmost-window` / `--app TEXT` pick the first matching on-screen layer-0 window in CGWindowList front-to-back order; `--app` can be used alone (frontmost window of that app) or combined with `--window-title` as a filter.
+- Every capture response's `target` now includes `x`/`y`/`width`/`height` (global screen points), which can be converted directly with `scale`; output `width`/`height` remain image pixels.
+- Rendering order is fixed: `--box` → `--arrow` → `--text` → `--redact`. **Redaction is always drawn last** and cannot be covered or exposed by any other annotation.
+- `annotate` requires at least one annotation option; the input is read-only and never modified; the output path may equal the input path (atomic write).
+- Stroke widths and the font are currently fixed; `--text` uses the system font with CJK fallback. In the interactive editor, Box/Arrow/Text colors are selectable; text is solid color with no outline.
 
-## 输出格式
+## Output Format
 
-`capture` 成功（带标注时额外出现 `annotations`）：
+Successful `capture` (with annotations, an additional `annotations` object appears):
 
 ```json
 {
@@ -203,7 +205,7 @@ agentshot menubar --dir ~/Pictures/agentshot
 }
 ```
 
-`annotate` 成功：
+Successful `annotate`:
 
 ```json
 {
@@ -220,14 +222,14 @@ agentshot menubar --dir ~/Pictures/agentshot
 }
 ```
 
-- `target.kind`：`display` | `window` | `rect`；未使用的字段会被省略。
-- `width` / `height`：**图片像素**；`target` 和 `--rect` 里的坐标/尺寸是 **points**（与 `windows`/`displays` 输出一致）。
-- `scale`：图片像素 / 被捕获区域的 points 宽度（Retina 通常为 2.0）。
-- `path`：绝对路径；只用 `--clipboard` 时省略该字段和 `sha256`。
-- `sha256`：写入文件时对 PNG 字节计算的摘要，方便后续校验。
-- `annotations`：本次实际应用的标注数量；`capture` 未带标注时省略。
+- `target.kind`: `display` | `window` | `rect`; unused fields are omitted.
+- `width` / `height`: **image pixels**; coordinates/dimensions in `target` and `--rect` are **points** (consistent with `windows`/`displays` output).
+- `scale`: image pixels / points width of the captured region (normally 2.0 on Retina).
+- `path`: absolute path; omitted (along with `sha256`) when only `--clipboard` is used.
+- `sha256`: digest of the PNG bytes written to the file, for later verification.
+- `annotations`: number of annotations actually applied; omitted for `capture` without annotations.
 
-`pick` 成功（选区域时 `target` 是全局 screen points；点窗口时 `target` 为 `kind: "window"` 并带 `window_id` / `app` / `title`）：
+Successful `pick` (for region selection `target` contains global screen points; for window click `target` has `kind: "window"` with `window_id` / `app` / `title`):
 
 ```json
 {
@@ -244,7 +246,7 @@ agentshot menubar --dir ~/Pictures/agentshot
 }
 ```
 
-取消 `pick`（不写文件）：
+Cancelled `pick` (no file written):
 
 ```json
 {
@@ -254,7 +256,7 @@ agentshot menubar --dir ~/Pictures/agentshot
 }
 ```
 
-失败（其他示例）：
+Failure (another example):
 
 ```json
 {
@@ -267,53 +269,57 @@ agentshot menubar --dir ~/Pictures/agentshot
 }
 ```
 
-退出码：
+Exit codes:
 
-| exit | `error.code` | 含义 |
+| exit | `error.code` | Meaning |
 |---|---|---|
-| 0 | — | 成功 |
-| 2 | `usage` | 参数/用法错误 |
-| 3 | `permission_denied` | 缺少屏幕录制权限 |
-| 4 | `not_found` | 找不到目标显示器/窗口/输入图片 |
-| 5 | `capture_failed` | 捕获、解码、编码或写文件/剪贴板失败 |
-| 6 | `cancelled` | `pick` 选区被用户取消 |
-| 1 | `internal_error` | 其他内部错误 |
+| 0 | — | Success |
+| 2 | `usage` | Invalid arguments/usage |
+| 3 | `permission_denied` | Missing Screen Recording permission |
+| 4 | `not_found` | Target display/window/input image not found |
+| 5 | `capture_failed` | Capture, decode, encode, file write, or clipboard failure |
+| 6 | `cancelled` | `pick` selection cancelled by the user |
+| 1 | `internal_error` | Other internal error |
 
-## 坐标系与单位
+## Coordinates and Units
 
-- 窗口和显示器枚举使用 CoreGraphics 全局屏幕坐标（points），**原点在左上角，y 向下**。
-- `--rect X,Y,W,H`（capture 目标）使用同一坐标系，支持小数和负坐标；跨显示器区域由 ScreenCaptureKit 的 `captureImageInRect:` 处理（要求 macOS 15.2+）。
-- 窗口捕获默认忽略阴影；`windows` 默认只列出 `layer == 0` 的窗口，并过滤掉宽高或 alpha 不为正的窗口。
-- **标注参数**（`--redact` / `--box` / `--arrow` / `--text`）使用输出图片的像素坐标，可以直接配合 capture 返回的 `width`/`height` 使用。
+- Window and display enumeration use CoreGraphics global screen coordinates (points), with the **origin at the top-left and y increasing downward**.
+- `--rect X,Y,W,H` (capture target) uses the same coordinate system and supports decimals and negative coordinates; regions spanning displays are handled by ScreenCaptureKit's `captureImageInRect:` (requires macOS 15.2+).
+- Window capture ignores shadows by default; `windows` lists only `layer == 0` windows by default and filters out windows with non-positive width, height, or alpha.
+- **Annotation options** (`--redact` / `--box` / `--arrow` / `--text`) use output image pixel coordinates, directly compatible with the `width`/`height` returned by capture.
 
-## 权限说明
+## Permissions
 
-屏幕录制权限由 macOS TCC 授予调用进程的宿主：
+Screen Recording permission is granted by macOS TCC to the host process:
 
-- 从终端运行时，终端（或运行 agent 的应用）需要拥有 **Screen Recording** 权限。
-- 用 `agentshot doctor --json` 查看 `screen_recording` 与 `hint`；`agentshot doctor --request --json` 会触发系统授权提示（已拒绝时需到"系统设置 → 隐私与安全性 → 屏幕录制"手动开启）。
-- `annotate` 只处理本地图片文件，不需要屏幕录制权限。
-- `pick` 与 `menubar` 的捕获同样需要屏幕录制权限；`menubar` 的 `⌘⇧2` 通过 Carbon `RegisterEventHotKey` 注册，不需要辅助功能权限。
-- 未来打成 `.app` 分发时，权限绑定签名；本地自签名证书可以避免每次重新编译后重新授权。
+- When launched from a terminal, the terminal (or the app hosting the agent) needs **Screen Recording** permission.
+- Use `agentshot doctor --json` to inspect `screen_recording` and `hint`; `agentshot doctor --request --json` triggers the system permission prompt (if previously denied, enable it manually in "System Settings → Privacy & Security → Screen Recording").
+- `annotate` only processes local image files and does not need Screen Recording permission.
+- `pick` and `menubar` capture also need Screen Recording permission; the `menubar` `⌘⇧2` hotkey is registered through Carbon `RegisterEventHotKey` and does not need Accessibility permission.
+- When shipping a bundled `.app` in the future, permission is tied to code signing; a local self-signed certificate can avoid re-authorizing after every rebuild.
 
-## 目录结构
+## Repository Layout
 
 ```
 agentshot/
-├── package.blood                # Blood 包与 macOS FFI 链接配置
+├── package.blood                # Blood package and macOS FFI framework links
 ├── src/
-│   ├── main.blood               # CLI 分发、命令处理、标注应用顺序、JSON 输出
-│   ├── parse.blood              # 纯参数解析与过滤（可单测）
-│   ├── model.blood              # JSON 响应/错误结构与退出码映射
-│   ├── mac.blood                # C ABI 类型 + extern service + 图像句柄包装
-│   ├── agentshot_tests.blood    # 纯函数与 JSON 单元测试
+│   ├── main.blood               # CLI dispatch, command handlers, annotation order, JSON output
+│   ├── parse.blood              # Pure argument parsing and filtering (unit-testable)
+│   ├── model.blood              # JSON response/error structs and exit code mapping
+│   ├── mac.blood                # C ABI types + extern service + image handle wrappers
+│   ├── agentshot_tests.blood    # Pure function and JSON unit tests
 │   └── mac/
-│       └── agentshot_mac.m      # AppKit / CoreGraphics / CoreText / ScreenCaptureKit / Carbon 桥
-│                                # 含冻结画面选区覆盖层与菜单栏常驻 / 全局热键
-└── README.md
+│       └── agentshot_mac.m      # AppKit / CoreGraphics / CoreText / ScreenCaptureKit / Carbon bridge
+│                                # includes frozen-screen picker overlay, menu bar agent, and hotkey
+├── assets/
+│   ├── sample-editor.png        # README sample: annotation editor UI
+│   └── sample-output.png        # README sample: exported annotated result
+├── README.md                    # English README (default)
+└── README.zh-CN.md              # Chinese README
 ```
 
-## 后续路线
+## Roadmap
 
-- **M4**：录屏、OCR（Vision）、MCP wrapper。
-- 可选：`launchd` 登录自启、可配置热键、裁剪、输入光标移动/文本选区。
+- **M4**: screen recording, OCR (Vision), MCP wrapper.
+- Optional: `launchd` login autostart, configurable hotkey, cropping, text caret movement/selection.

@@ -4,6 +4,16 @@
 
 设计目标：默认不需要人交互，每条命令输出一个 JSON 对象，返回稳定的退出码、绝对路径、像素尺寸、缩放比例和 SHA-256，agent 可以「枚举 → 精确选择 → 捕获 → 标注/遮挡 → 校验」一气呵成。
 
+## Samples
+
+交互式标注编辑器（`agentshot pick`，示例页面为 [anomalyco/blood](https://github.com/anomalyco/blood)）：
+
+![agentshot annotation editor](assets/sample-editor.png)
+
+导出结果：彩色 Box / Arrow / Text，以及 Solid / Stripes / Dots 三种不透明 Redact 样式：
+
+![agentshot annotated output](assets/sample-output.png)
+
 当前状态：**M0–M3 完成**
 
 - [x] `doctor`：系统、架构、签名/权限自检

@@ -16,6 +16,37 @@ Exported result: colored Box / Arrow / Text annotations plus the three opaque Re
 
 ![agentshot annotated output](assets/sample-output.png)
 
+## Installation
+
+Currently **macOS 15.2+ on Apple Silicon (arm64) only** — the AppKit / ScreenCaptureKit / Carbon bridge and Blood's pre-built macOS toolchain are arm64-only; Linux and Windows are not supported.
+
+Install the latest pre-built binary with curl:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/taokeqin/agentshot/main/install.sh | sh
+```
+
+Pin a release version or choose an install directory:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/taokeqin/agentshot/main/install.sh | sh -s -- --version 0.4.0
+curl -fsSL https://raw.githubusercontent.com/taokeqin/agentshot/main/install.sh | sh -s -- --dir "$HOME/.local/bin"
+```
+
+`install.sh` downloads `agentshot-macos-arm64.tar.gz` and `SHA256SUMS.txt` from GitHub Releases, verifies SHA-256, installs to `~/.local/bin/agentshot` by default, and checks that the binary runs. Add `~/.local/bin` to `PATH` if needed, then run `agentshot doctor --json` and grant Screen Recording permission to the terminal/app hosting the agent.
+
+Pre-built archives, checksums, and release notes are on the [Releases](https://github.com/taokeqin/agentshot/releases) page. Every `v*` tag runs `.github/workflows/release.yml` on `macos-15` (arm64) to check, test, lint, build, package, and publish the binary; `.github/workflows/ci.yml` runs the same checks on `main` and pull requests.
+
+## Agent Discovery (Skill)
+
+`agentshot` ships with a bundled agent `SKILL.md`. Coding agents discover installed skills from their skills directory; install it into the standard agent locations with:
+
+```sh
+agentshot install-skill --target all --json
+```
+
+The default `--target auto` installs into every existing standard skill root (`~/.agents/skills`, `~/.claude/skills`, `~/.codex/skills`, `~/.config/opencode/skills`) and falls back to `~/.agents/skills` when none exist. Use `--target agents|claude|codex|opencode` for one location, or `--dir PATH` to write `SKILL.md` directly into `PATH`. Re-running the command updates stale copies and reports each target, path, and status (`installed`, `updated`, or `unchanged`) as JSON. Agents can also discover the CLI at runtime through `agentshot help --json` and `agentshot doctor --json`.
+
 Current status: **M0–M3 complete**
 
 - [x] `doctor`: OS, architecture, signing and permission self-check
@@ -101,6 +132,9 @@ agentshot pick --display 1 --clipboard --json
 
 # Menu bar agent (foreground process; quit with Ctrl+C or the menu's Quit item)
 agentshot menubar --dir ~/Pictures/agentshot
+
+# Install the bundled agent skill for Claude Code / Codex / OpenCode / generic agents
+agentshot install-skill --target all --json
 ```
 
 All commands accept `--json` (a no-op: stdout is always JSON). `help` / `--help` and `version` / `--version` print plain text.
@@ -303,6 +337,10 @@ Screen Recording permission is granted by macOS TCC to the host process:
 ```
 agentshot/
 ├── package.blood                # Blood package and macOS FFI framework links
+├── install.sh                   # curl installer: verifies SHA-256 and installs latest/pinned release
+├── .github/workflows/
+│   ├── ci.yml                   # check/test/lint/build on main and pull requests
+│   └── release.yml              # v* tags: build and publish binary, checksums, install.sh
 ├── src/
 │   ├── main.blood               # CLI dispatch, command handlers, annotation order, JSON output
 │   ├── parse.blood              # Pure argument parsing and filtering (unit-testable)

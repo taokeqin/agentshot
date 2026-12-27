@@ -4,7 +4,7 @@
 /// stable machine interface; keep additions backward compatible.
 namespace agentshot;
 
-pub const VERSION_TRIPLE: str = "0.3.13"
+pub const VERSION_TRIPLE: str = "0.4.0"
 pub const MIN_MACOS: str = "15.2"
 
 /// A command-line failure that the top-level dispatcher turns into an error JSON object.
@@ -194,6 +194,24 @@ pub struct AnnotateResponse {
     pub clipboard: bool = false,
     @std.Json(omit_empty: true) pub sha256: Option<str> = Option.None,
     pub annotations: AnnotationCounts = AnnotationCounts {},
+}
+
+/// One installed skill file destination from `install-skill`.
+@derive(std.Json)
+pub struct InstallSkillTarget {
+    pub target: str = "",
+    pub path: str = "",
+    pub status: str = "",
+}
+
+/// Response for `install-skill`: writes the bundled agentshot SKILL.md into agent skill dirs.
+@derive(std.Json)
+pub struct InstallSkillResponse {
+    pub ok: bool = true,
+    pub command: str = "install-skill",
+    pub skill: str = "agentshot",
+    pub version: str = VERSION_TRIPLE,
+    pub targets: Vec<InstallSkillTarget> = [],
 }
 
 @derive(std.Json)

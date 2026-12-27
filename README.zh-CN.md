@@ -16,6 +16,37 @@
 
 ![agentshot annotated output](assets/sample-output.png)
 
+## 安装
+
+目前仅支持 **macOS 15.2+ Apple Silicon (arm64)** —— AppKit / ScreenCaptureKit / Carbon 桥和 Blood 的 macOS 预编译工具链都只提供 arm64；暂不支持 Linux / Windows。
+
+用 curl 安装最新预编译二进制：
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/taokeqin/agentshot/main/install.sh | sh
+```
+
+指定版本或自定义安装目录：
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/taokeqin/agentshot/main/install.sh | sh -s -- --version 0.4.0
+curl -fsSL https://raw.githubusercontent.com/taokeqin/agentshot/main/install.sh | sh -s -- --dir "$HOME/.local/bin"
+```
+
+`install.sh` 会从 GitHub Releases 下载 `agentshot-macos-arm64.tar.gz` 和 `SHA256SUMS.txt`，校验 SHA-256，默认安装到 `~/.local/bin/agentshot`，并验证二进制可运行。必要时把 `~/.local/bin` 加入 `PATH`，然后运行 `agentshot doctor --json`，把屏幕录制权限授予运行 agent 的终端/宿主应用。
+
+预编译包、校验文件和发布说明见 [Releases](https://github.com/taokeqin/agentshot/releases)。每个 `v*` tag 会触发 `.github/workflows/release.yml` 在 `macos-15`（arm64）上执行 check / test / lint / build / 打包 / 发布；`.github/workflows/ci.yml` 在 `main` 和 PR 上执行同样的检查。
+
+## Agent 发现（Skill）
+
+`agentshot` 内置了一份 agent `SKILL.md`。coding agent 会从 skills 目录发现已安装的技能；用下面的命令安装到标准位置：
+
+```sh
+agentshot install-skill --target all --json
+```
+
+默认 `--target auto` 会安装到所有已存在的标准 skill 根目录（`~/.agents/skills`、`~/.claude/skills`、`~/.codex/skills`、`~/.config/opencode/skills`），如果都不存在则回落到 `~/.agents/skills`。只想装到一个位置可用 `--target agents|claude|codex|opencode`，或用 `--dir PATH` 直接写到 `PATH/SKILL.md`。重复执行会更新旧版本，并以 JSON 返回每个目标、路径和状态（`installed`、`updated` 或 `unchanged`）。agent 也可以在运行时通过 `agentshot help --json` 和 `agentshot doctor --json` 发现这个 CLI。
+
 当前状态：**M0–M3 完成**
 
 - [x] `doctor`：系统、架构、签名/权限自检
@@ -101,6 +132,9 @@ agentshot pick --display 1 --clipboard --json
 
 # 菜单栏常驻（前台进程，Ctrl+C 或菜单 Quit 退出）
 agentshot menubar --dir ~/Pictures/agentshot
+
+# 安装给 Claude Code / Codex / OpenCode / 通用 agent 的 skill
+agentshot install-skill --target all --json
 ```
 
 所有命令都接受 `--json`（无实际作用：stdout 始终是 JSON）。`help` / `--help` 与 `version` / `--version` 输出纯文本。
@@ -303,6 +337,10 @@ agentshot menubar --dir ~/Pictures/agentshot
 ```
 agentshot/
 ├── package.blood                # Blood 包与 macOS FFI 链接配置
+├── install.sh                   # curl 安装脚本：校验 SHA-256，安装 latest/指定版本
+├── .github/workflows/
+│   ├── ci.yml                   # main / PR：check、test、lint、build
+│   └── release.yml              # v* tag：构建并发布二进制、校验文件、install.sh
 ├── src/
 │   ├── main.blood               # CLI 分发、命令处理、标注应用顺序、JSON 输出
 │   ├── parse.blood              # 纯参数解析与过滤（可单测）

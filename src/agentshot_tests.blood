@@ -495,3 +495,42 @@ test "redaction style and color parse, validate and survive transform" {
     } catch { CliError { .. } => true }
     assert bad_color
 }
+
+test "install-skill parses targets, dir and validates conflicts" {
+    let defaulted = parse_install_skill_args(["--json"])?
+    assert defaulted.target == "auto"
+    assert !defaulted.target_explicit
+    assert defaulted.directory is .None
+
+    for t in ["all", "agents", "claude", "codex", "opencode"] {
+        let name = t.clone()
+        let parsed = parse_install_skill_args(["--target", name.clone()])?
+        assert parsed.target == name
+        assert parsed.target_explicit
+    }
+
+    let custom = parse_install_skill_args(["--dir", "/tmp/my-skill"])?
+    assert custom.directory is .Some(d) && d == "/tmp/my-skill"
+
+    let bad_target = try {
+        let _ = parse_install_skill_args(["--target", "unknown"])?
+        true
+    } catch { CliError { .. } => false }
+    assert !bad_target
+
+    let conflict = try {
+        let _ = parse_install_skill_args(["--target", "all", "--dir", "/tmp/x"])?
+        true
+    } catch { CliError { .. } => false }
+    assert !conflict
+
+    let empty_dir = try {
+        let _ = parse_install_skill_args(["--dir", ""])?
+        true
+    } catch { CliError { .. } => false }
+    assert !empty_dir
+
+    assert SKILL_MD.starts_with("---\nname: agentshot\n")
+    assert SKILL_MD.contains("agentshot capture")
+    assert SKILL_MD.contains("install-skill")
+}

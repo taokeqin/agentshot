@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Blood toolchain
+        env:
+          BLOOD_VERSION: "0.0.22"
+        run: |
+          curl -fsSL https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh -o /tmp/blood-install.sh
+          sh /tmp/blood-install.sh --version "$BLOOD_VERSION"
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+          "$HOME/.blood/bin/blood" --version
+
+      - name: Validate scripts
+        run: sh -n install.sh
+
+      - name: Check, test, lint, build
+        run: |
+          blood check
+          blood test
+          blood lint
+          blood build agentshot.main -o agentshot
+          ./agentshot version
+
+      - name: Smoke test CLI and agent skill installer
+        run: |
+          ./agentshot help --json > /tmp/agentshot-help.json
+          ./agentshot install-skill --dir /tmp/agentshot-skill --json
+          test -f /tmp/agentshot-skill/SKILL.md
+          grep -q '^name: agentshot$' /tmp/agentshot-skill/SKILL.md
+          file agentshot

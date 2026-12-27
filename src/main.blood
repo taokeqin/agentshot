@@ -5,7 +5,9 @@ namespace agentshot;
 
 pub const VERSION_LINE: str = "agentshot ${VERSION_TRIPLE}";
 
-pub const HELP: str = "agentshot - agent-first macOS screenshot CLI\n\nUsage: agentshot <command> [options]\n\nCommands:\n  doctor [--request]         Report OS, architecture, permission state; --request asks macOS\n  displays                   List active displays with id, bounds (points), pixel size, scale\n  windows [--app TEXT] [--title TEXT] [--all-layers]\n                             List visible windows front-to-back (layer 0 by default)\n  capture [target] [options] Take a screenshot, optionally annotate, write PNG and/or clipboard\n  annotate <input> [options] Draw annotations on an existing image and write PNG/clipboard\n  pick [options]             Interactive region picker + annotation editor (human in the loop)\n  menubar [--dir PATH]       Run a menu bar agent: ⌘⇧2 region capture + full-screen capture\n  help [--json]              Show human help, or machine-readable command schema with --json\n  version                    Show the version\n\nCapture targets (at most one; default: main display):\n  --full                     Main display\n  --display <main|ID>        A display from `agentshot displays`\n  --window <ID>              A window from `agentshot windows`\n  --window-title <TEXT>      Frontmost layer-0 window whose title contains TEXT\n  --app <TEXT>               With --window-title: filter by app; alone: frontmost window of app\n  --frontmost-window         Frontmost layer-0 window (optional --app filter)\n  --rect X,Y,W,H             Global screen region in points (top-left origin)\n\nCapture options:\n  --out <path>               Write a PNG to this path\n  --clipboard                Put the PNG on the macOS pasteboard\n  --cursor                   Include the mouse pointer (display and rect captures)\n  --json                     Accepted on every command; output is always JSON\n  --annotate-space pixels|screen   Annotation coordinates: output pixels (default) or global\n                             screen points matching windows/displays/--rect\n  --color RRGGBB|#RRGGBB     Box/Arrow/Text color (default FF3B30; redaction uses --redact-color)\n  --redact-style solid|stripes|dots   Opaque redaction style (default solid; CLI default black)\n  --redact-color RRGGBB|#RRGGBB     Redaction tint (default 000000 CLI; patterns derive base+accent)\n  --font-size <px|pt>        Text size in pixels (default 32); points under screen space\n\nAnnotations (repeatable; coordinates in IMAGE PIXELS unless --annotate-space screen):\n  --redact X,Y,W,H           Opaque solid/pattern rectangle; always applied last\n  --box X,Y,W,H              Outline rectangle (4 px stroke)\n  --arrow X1,Y1,X2,Y2        Arrow from (x1,y1) pointing at (x2,y2)\n  --text X,Y,TEXT            Solid color text, no outline; (x,y) is the top-left corner\n  --font-size <px>           Text size in pixels in (0, 512]; default 32\n\nAnnotate options:\n  --out <path>               Write the annotated PNG to this path\n  --clipboard                Put the annotated PNG on the pasteboard\n  --annotate-space pixels|points   Output pixels (default) or points relative to image top-left\n  --scale <N>                Pixels per point, required with --annotate-space points\n  --color RRGGBB|#RRGGBB     Box/Arrow/Text color (default FF3B30)\n  The same --redact/--redact-style/--redact-color/--box/--arrow/--text/--font-size flags as capture\n\nPick options:\n  --display <main|ID>        Display to freeze for selection (default: main)\n  --out <path>               Write the annotated selection/window as PNG\n  --clipboard                Put the annotated PNG on the pasteboard\n  Drag to select an area; release opens the annotation editor with bottom toolbar buttons.\n  Click a window (hover highlights it) to capture that window and open the editor.\n    Select / Box / Arrow / Redact / Text | Undo / Save / Cancel\n    Select: hand cursor, click an annotation then drag to move; Delete removes it\n    Box/Redact: drag corner handles to resize; Arrow: drag endpoint handles to rotate/scale\n    Select + double-click a text label to edit its wording (Enter commits, Esc cancels)\n    Text input uses the macOS input context: standard layouts and IME candidate windows work\n    Undo (button / Cmd+Z) reverts create, move, resize, recolor, pattern and text edits\n    Color swatches recolor Box, Arrow, Text and Redact; when Redact is active/selected a\n    Pattern button cycles Solid / Stripes / Dots (all opaque; default Stripes).\n    Clicking a swatch while typing recolors the label being typed. Text is solid, no outline\n    Save & Copy (menubar / pick --clipboard) writes the PNG and copies it to the clipboard\n    Shortcuts: V Select, B A R T tools, Delete undo, Enter save, Esc cancel (exit 6)\n\nMenubar options:\n  --dir <path>               Save directory (default: ~/Pictures/agentshot)\n  Global hotkey ⌘⇧2 opens the region picker; the menu has full-screen capture and Reveal Last Screenshot.\n  Both paths open the annotation editor; saving writes a timestamped PNG and copies it to the clipboard.\n\nOutput:\n  stdout is always one JSON object: {\"ok\":true,...} or {\"ok\":false,\"error\":{...}}\n  Capture width/height and scale are image pixels; target x/y/width/height are screen points.\n  Annotation coordinates are image pixels unless --annotate-space screen/points is used.\n  Run `agentshot help --json` for a machine-readable command/options schema.\n\nExamples:\n  agentshot doctor --json\n  agentshot windows --app Safari --json\n  agentshot capture --window 4231 --out /tmp/a.png --json\n  agentshot capture --window-title \"Pricing\" --app Chrome --out /tmp/w.png --json\n  agentshot capture --frontmost-window --annotate-space screen --redact 100,80,200,60 --out /tmp/a.png --json\n  agentshot capture --rect 100,80,900,600 --redact 40,40,300,80 --redact-style stripes --redact-color FF3B30 --out /tmp/a.png --json\n  agentshot annotate /tmp/a.png --redact 40,40,300,80 --arrow 200,300,100,100 --out /tmp/b.png --json\n  agentshot annotate /tmp/a.png --annotate-space points --scale 2 --box 10,10,100,40 --color \"#00A6FF\" --out /tmp/b.png --json\n  agentshot pick --out /tmp/picked.png --json\n  agentshot menubar --dir ~/Pictures/agentshot\n  agentshot help --json\n";
+pub const SKILL_MD: str = "---\nname: agentshot\ndescription: Agent-first macOS screenshot and annotation CLI. Use when asked to take screenshots, capture windows, displays, or regions, annotate images with boxes, arrows, or text, or apply opaque redactions on macOS.\n---\n\n# agentshot\n\nUse `agentshot` for deterministic macOS screenshots and annotations. Every data command prints exactly one JSON object to stdout and uses stable exit codes.\n\n## Discover and verify\n\n- `agentshot version` — print the version.\n- `agentshot doctor --json` — check macOS, architecture, executable path, and Screen Recording permission. If permission is missing and human approval is allowed, run `agentshot doctor --request --json`.\n- `agentshot help --json` — machine-readable schema for all commands and options.\n- If `agentshot` is missing, install it on macOS 15.2+ Apple Silicon: `curl -fsSL https://raw.githubusercontent.com/taokeqin/agentshot/main/install.sh | sh`.\n- Update this skill file: `agentshot install-skill --target all --json`.\n\n## Non-interactive workflow\n\n1. Enumerate targets:\n   - `agentshot displays --json`\n   - `agentshot windows --json`\n   - `agentshot windows --app Chrome --json`\n   - `agentshot windows --title Pricing --json`\n2. Capture with one target (default is the main display):\n   - `agentshot capture --full --out /tmp/shot.png --json`\n   - `agentshot capture --window <ID> --out /tmp/shot.png --json`\n   - `agentshot capture --window-title \"Pricing\" --app Chrome --out /tmp/shot.png --json`\n   - `agentshot capture --frontmost-window --out /tmp/shot.png --json`\n   - `agentshot capture --rect 100,80,900,600 --out /tmp/shot.png --json`\n   Add `--clipboard` to copy the PNG to the macOS pasteboard (`--out` and `--clipboard` together write the file and copy it).\n3. Read the JSON response: `path` (absolute), `width`/`height` (image pixels), `scale`, `sha256` (when a file was written), and `target` (screen points).\n4. Annotate during capture, or annotate an existing image:\n   - `agentshot annotate /tmp/shot.png --out /tmp/annotated.png --json --box 100,100,300,120 --arrow 420,200,600,260 --text 320,220,\"Review this\" --redact 700,300,200,80 --redact-style stripes --redact-color FF3B30`\n5. Verify outputs with `shasum -a 256 <path>` or the returned `sha256`.\n\n## Coordinates and annotation rules\n\n- Default annotation coordinates are output image pixels with a top-left origin.\n- `capture --annotate-space screen` uses global screen points (same coordinate space as `windows`, `displays`, and `--rect`) and converts automatically; `--font-size` is then in points (default 16 pt).\n- `annotate --annotate-space points --scale N` uses points relative to the input image; `N` (pixels per point) is required.\n- Annotation flags: `--box X,Y,W,H`, `--arrow X1,Y1,X2,Y2`, `--text X,Y,TEXT`, `--font-size N` (default 32 px in pixel mode), and `--redact X,Y,W,H`.\n- `--color RRGGBB|#RRGGBB` colors box, arrow, and text. Redaction uses `--redact-style solid|stripes|dots` and `--redact-color RRGGBB|#RRGGBB`.\n- Render order is fixed: box, arrow, text, then redaction. Redaction is opaque, applied last, and never reads underlying pixels; blur and mosaic are not offered.\n- Text is UTF-8 and supports CJK; newlines are not supported. Text is solid color with no outline.\n\n## Interactive flows (human in the loop only)\n\n- `agentshot pick --out /tmp/picked.png --json` freezes the display: drag a region or click a window, edit annotations in the full-screen editor, then Save (`Enter`) or Cancel (`Esc`, exit code 6).\n- `agentshot menubar --dir ~/Pictures/agentshot` starts the menu bar agent and the global hotkey `cmd+shift+2`.\n- Prefer non-interactive `capture`/`annotate` when possible; use `pick`/`menubar` only when a human is present.\n\n## Output and failures\n\n- stdout is always one JSON object: success `{\"ok\":true,...}` or failure `{\"ok\":false,\"error\":{\"code\":\"...\",\"message\":\"...\"}}`.\n- Exit codes: 0 ok, 2 usage, 3 permission_denied, 4 not_found, 5 capture_failed, 6 cancelled, 1 internal_error.\n- `annotate` accepts any ImageIO-decodable input and always writes PNG; the input is unchanged unless `--out` points to the same path (atomic write).\n- Screen Recording permission belongs to the host process (Terminal or app); `annotate` requires no screen capture permission.\n- Currently macOS 15.2+ Apple Silicon (arm64) only.\n";
+
+pub const HELP: str = "agentshot - agent-first macOS screenshot CLI\n\nUsage: agentshot <command> [options]\n\nCommands:\n  doctor [--request]         Report OS, architecture, permission state; --request asks macOS\n  displays                   List active displays with id, bounds (points), pixel size, scale\n  windows [--app TEXT] [--title TEXT] [--all-layers]\n                             List visible windows front-to-back (layer 0 by default)\n  capture [target] [options] Take a screenshot, optionally annotate, write PNG and/or clipboard\n  annotate <input> [options] Draw annotations on an existing image and write PNG/clipboard\n  pick [options]             Interactive region picker + annotation editor (human in the loop)\n  menubar [--dir PATH]       Run a menu bar agent: ⌘⇧2 region capture + full-screen capture\n  install-skill [options]    Install bundled agent SKILL.md for Claude Code, Codex, OpenCode, agents\n  help [--json]              Show human help, or machine-readable command schema with --json\n  version                    Show the version\n\nCapture targets (at most one; default: main display):\n  --full                     Main display\n  --display <main|ID>        A display from `agentshot displays`\n  --window <ID>              A window from `agentshot windows`\n  --window-title <TEXT>      Frontmost layer-0 window whose title contains TEXT\n  --app <TEXT>               With --window-title: filter by app; alone: frontmost window of app\n  --frontmost-window         Frontmost layer-0 window (optional --app filter)\n  --rect X,Y,W,H             Global screen region in points (top-left origin)\n\nCapture options:\n  --out <path>               Write a PNG to this path\n  --clipboard                Put the PNG on the macOS pasteboard\n  --cursor                   Include the mouse pointer (display and rect captures)\n  --json                     Accepted on every command; output is always JSON\n  --annotate-space pixels|screen   Annotation coordinates: output pixels (default) or global\n                             screen points matching windows/displays/--rect\n  --color RRGGBB|#RRGGBB     Box/Arrow/Text color (default FF3B30; redaction uses --redact-color)\n  --redact-style solid|stripes|dots   Opaque redaction style (default solid; CLI default black)\n  --redact-color RRGGBB|#RRGGBB     Redaction tint (default 000000 CLI; patterns derive base+accent)\n  --font-size <px|pt>        Text size in pixels (default 32); points under screen space\n\nAnnotations (repeatable; coordinates in IMAGE PIXELS unless --annotate-space screen):\n  --redact X,Y,W,H           Opaque solid/pattern rectangle; always applied last\n  --box X,Y,W,H              Outline rectangle (4 px stroke)\n  --arrow X1,Y1,X2,Y2        Arrow from (x1,y1) pointing at (x2,y2)\n  --text X,Y,TEXT            Solid color text, no outline; (x,y) is the top-left corner\n  --font-size <px>           Text size in pixels in (0, 512]; default 32\n\nAnnotate options:\n  --out <path>               Write the annotated PNG to this path\n  --clipboard                Put the annotated PNG on the pasteboard\n  --annotate-space pixels|points   Output pixels (default) or points relative to image top-left\n  --scale <N>                Pixels per point, required with --annotate-space points\n  --color RRGGBB|#RRGGBB     Box/Arrow/Text color (default FF3B30)\n  The same --redact/--redact-style/--redact-color/--box/--arrow/--text/--font-size flags as capture\n\nPick options:\n  --display <main|ID>        Display to freeze for selection (default: main)\n  --out <path>               Write the annotated selection/window as PNG\n  --clipboard                Put the annotated PNG on the pasteboard\n  Drag to select an area; release opens the annotation editor with bottom toolbar buttons.\n  Click a window (hover highlights it) to capture that window and open the editor.\n    Select / Box / Arrow / Redact / Text | Undo / Save / Cancel\n    Select: hand cursor, click an annotation then drag to move; Delete removes it\n    Box/Redact: drag corner handles to resize; Arrow: drag endpoint handles to rotate/scale\n    Select + double-click a text label to edit its wording (Enter commits, Esc cancels)\n    Text input uses the macOS input context: standard layouts and IME candidate windows work\n    Undo (button / Cmd+Z) reverts create, move, resize, recolor, pattern and text edits\n    Color swatches recolor Box, Arrow, Text and Redact; when Redact is active/selected a\n    Pattern button cycles Solid / Stripes / Dots (all opaque; default Stripes).\n    Clicking a swatch while typing recolors the label being typed. Text is solid, no outline\n    Save & Copy (menubar / pick --clipboard) writes the PNG and copies it to the clipboard\n    Shortcuts: V Select, B A R T tools, Delete undo, Enter save, Esc cancel (exit 6)\n\nMenubar options:\n  --dir <path>               Save directory (default: ~/Pictures/agentshot)\n  Global hotkey ⌘⇧2 opens the region picker; the menu has full-screen capture and Reveal Last Screenshot.\n  Both paths open the annotation editor; saving writes a timestamped PNG and copies it to the clipboard.\n\nInstall-skill options:\n  --target auto|all|agents|claude|codex|opencode\n                             Where to install SKILL.md (default auto: existing standard\n                             skill roots; if none exist, ~/.agents/skills/agentshot)\n  --dir <path>               Install directly into <path>/SKILL.md (cannot combine with --target)\n  --json                     Accepted on every command; output is always JSON\n\nOutput:\n  stdout is always one JSON object: {\"ok\":true,...} or {\"ok\":false,\"error\":{...}}\n  Capture width/height and scale are image pixels; target x/y/width/height are screen points.\n  Annotation coordinates are image pixels unless --annotate-space screen/points is used.\n  Run `agentshot help --json` for a machine-readable command/options schema.\n\nExamples:\n  agentshot doctor --json\n  agentshot windows --app Safari --json\n  agentshot capture --window 4231 --out /tmp/a.png --json\n  agentshot capture --window-title \"Pricing\" --app Chrome --out /tmp/w.png --json\n  agentshot capture --frontmost-window --annotate-space screen --redact 100,80,200,60 --out /tmp/a.png --json\n  agentshot capture --rect 100,80,900,600 --redact 40,40,300,80 --redact-style stripes --redact-color FF3B30 --out /tmp/a.png --json\n  agentshot annotate /tmp/a.png --redact 40,40,300,80 --arrow 200,300,100,100 --out /tmp/b.png --json\n  agentshot annotate /tmp/a.png --annotate-space points --scale 2 --box 10,10,100,40 --color \"#00A6FF\" --out /tmp/b.png --json\n  agentshot pick --out /tmp/picked.png --json\n  agentshot menubar --dir ~/Pictures/agentshot\n  agentshot install-skill --target all --json\n  agentshot help --json\n";
 
 fn help_response() -> HelpResponse {
     let exit_codes: Vec<HelpExitCode> = [
@@ -25,6 +27,7 @@ fn help_response() -> HelpResponse {
         HelpCommand { name: "annotate", usage: "agentshot annotate INPUT.png [--out PATH|--clipboard] [annotation options] [--json]", summary: "Apply annotations to an existing image" },
         HelpCommand { name: "pick", usage: "agentshot pick [--display main|ID] [--out PATH|--clipboard] [--json]", summary: "Human-in-the-loop frozen-screen picker (drag area or click window) plus annotation editor" },
         HelpCommand { name: "menubar", usage: "agentshot menubar [--dir PATH] [--json]", summary: "Run menu bar status item with global hotkey cmd+shift+2" },
+        HelpCommand { name: "install-skill", usage: "agentshot install-skill [--target auto|all|agents|claude|codex|opencode|--dir PATH] [--json]", summary: "Install bundled agent SKILL.md into standard Claude Code/Codex/OpenCode/agent skill directories" },
         HelpCommand { name: "help", usage: "agentshot help [--json]", summary: "Show human help or this machine-readable schema" },
         HelpCommand { name: "version", usage: "agentshot version", summary: "Print version" },
     ]
@@ -63,6 +66,8 @@ fn help_response() -> HelpResponse {
         "interactive editor: Select moves shapes; Box/Redact corner handles resize; Arrow endpoint handles rotate/scale; text resize is not supported yet",
         "interactive text editor supports standard keyboard layouts and system IME composition (candidate window, marked text); single-line only, Cmd+V paste supported",
         "interactive editor Undo is snapshot-based and reverts create/delete/move/resize/recolor/pattern/text edits (no redo)",
+        "install-skill writes the bundled agentshot SKILL.md for agent discovery; default target auto selects existing standard skill roots (~/.agents/skills, ~/.claude/skills, ~/.codex/skills, ~/.config/opencode/skills), or ~/.agents/skills if none exist",
+        "the tool currently targets macOS 15.2+ Apple Silicon (arm64) only",
     ]
     let examples: Vec<str> = [
         "agentshot doctor --json",
@@ -70,6 +75,7 @@ fn help_response() -> HelpResponse {
         "agentshot capture --window-title \"Pricing\" --app Chrome --out /tmp/w.png --json",
         "agentshot capture --frontmost-window --annotate-space screen --redact 100,80,200,60 --color 00A6FF --out /tmp/a.png --json",
         "agentshot annotate /tmp/a.png --annotate-space points --scale 2 --box 10,10,100,40 --color \"#00A6FF\" --out /tmp/b.png --json",
+        "agentshot install-skill --target all --json",
         "agentshot help --json",
     ]
     HelpResponse { exit_codes, commands, capture_targets, annotation_options, coordinate_spaces, notes, examples }
@@ -585,7 +591,124 @@ fn run_menubar(args: [str]) -> u8 needs { std.sys.Stdio, Mac } fails { CliError 
     0u8
 }
 
-fn execute(command: str, args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, Mac } fails { CliError } {
+struct SkillDestination {
+    target: str,
+    directory: str,
+}
+
+fn expand_skill_dir(raw: str, home: str) -> str needs { std.sys.Env } {
+    if raw == "~" {
+        return home.clone()
+    }
+    if raw.starts_with("~/") {
+        let tail = raw[2u64..raw.len()].clone()
+        return std.path.join(home, tail)
+    }
+    if raw.starts_with("/") {
+        return raw.clone()
+    }
+    let pwd = std.sys.Env.var("PWD") ?? ""
+    if pwd.len() > 0u64 {
+        return std.path.join(pwd, raw)
+    }
+    raw.clone()
+}
+
+fn path_exists(path: str) -> bool needs { std.sys.Fs } {
+    try {
+        std.sys.Fs.exists(path)?
+    } catch {
+        std.sys.IoError { .. } => false,
+    }
+}
+
+fn install_skill_file(destination: SkillDestination) -> InstallSkillTarget needs { std.sys.Fs } fails { CliError } {
+    let skill_path = std.path.join(destination.directory, "SKILL.md")
+    try {
+        std.sys.Fs.make_dir_all(destination.directory)?
+    } catch {
+        std.sys.IoError { .. } => fail CliError { code: "capture_failed", message: "failed to create skill directory: ${destination.directory}" },
+    }
+    let status = "installed"
+    if path_exists(skill_path) {
+        let existing = try {
+            std.sys.Fs.read_text(skill_path)?
+        } catch {
+            std.sys.IoError { .. } => fail CliError { code: "capture_failed", message: "failed to read existing skill file: ${skill_path}" },
+            std.Malformed { .. } => fail CliError { code: "capture_failed", message: "existing skill file is not valid UTF-8: ${skill_path}" },
+        }
+        if existing == SKILL_MD {
+            status = "unchanged"
+        } else {
+            status = "updated"
+        }
+    }
+    if status != "unchanged" {
+        try {
+            std.sys.write_text(skill_path, SKILL_MD)?
+        } catch {
+            std.sys.IoError { .. } => fail CliError { code: "capture_failed", message: "failed to write skill file: ${skill_path}" },
+        }
+    }
+    InstallSkillTarget {
+        target: destination.target.clone(),
+        path: skill_path.clone(),
+        status: status.clone(),
+    }
+}
+
+fn run_install_skill(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } fails { CliError } {
+    let opts = parse_install_skill_args(args)?
+    let home = match std.sys.Env.var("HOME") {
+        .Some(h) => if h.len() > 0u64 { h } else { fail CliError.usage("HOME is not set") },
+        .None => fail CliError.usage("HOME is not set"),
+    }
+    let destinations: Vec<SkillDestination> = Vec.new<SkillDestination>()
+    match opts.directory {
+        .Some(raw) => {
+            let dir = expand_skill_dir(raw, home)
+            destinations.push(SkillDestination { target: "custom", directory: dir })
+        },
+        .None => {
+            let agents_root = std.path.join(home, ".agents/skills")
+            let claude_root = std.path.join(home, ".claude/skills")
+            let codex_root = std.path.join(home, ".codex/skills")
+            let xdg = std.sys.Env.var("XDG_CONFIG_HOME") ?? ""
+            let opencode_root = if xdg.len() > 0u64 {
+                std.path.join(xdg, "opencode/skills")
+            } else {
+                std.path.join(home, ".config/opencode/skills")
+            }
+            let target = opts.target
+            let auto = target == "auto"
+            let any_existing = path_exists(agents_root) || path_exists(claude_root) || path_exists(codex_root) || path_exists(opencode_root)
+            let want_agents = target == "all" || target == "agents" || (auto && (path_exists(agents_root) || !any_existing))
+            let want_claude = target == "all" || target == "claude" || (auto && path_exists(claude_root))
+            let want_codex = target == "all" || target == "codex" || (auto && path_exists(codex_root))
+            let want_opencode = target == "all" || target == "opencode" || (auto && path_exists(opencode_root))
+            if want_agents {
+                destinations.push(SkillDestination { target: "agents", directory: std.path.join(agents_root, "agentshot") })
+            }
+            if want_claude {
+                destinations.push(SkillDestination { target: "claude", directory: std.path.join(claude_root, "agentshot") })
+            }
+            if want_codex {
+                destinations.push(SkillDestination { target: "codex", directory: std.path.join(codex_root, "agentshot") })
+            }
+            if want_opencode {
+                destinations.push(SkillDestination { target: "opencode", directory: std.path.join(opencode_root, "agentshot") })
+            }
+        },
+    }
+    let results: Vec<InstallSkillTarget> = Vec.new<InstallSkillTarget>()
+    for dest in destinations {
+        results.push(install_skill_file(dest)?)
+    }
+    emit_json(InstallSkillResponse { targets: results })
+    0u8
+}
+
+fn execute(command: str, args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, Mac } fails { CliError } {
     if command == "doctor" {
         run_doctor(args)?
     } else if command == "displays" {
@@ -600,6 +723,8 @@ fn execute(command: str, args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, M
         run_pick(args)?
     } else if command == "menubar" {
         run_menubar(args)?
+    } else if command == "install-skill" {
+        run_install_skill(args)?
     } else if command == "help" {
         let want_json = false
         for a in args {

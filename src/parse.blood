@@ -731,3 +731,50 @@ pub fn parse_menubar_args(args: [str]) -> MenubarArgs fails { CliError } {
     }
     opts
 }
+
+pub struct InstallSkillArgs {
+    pub target: str = "auto",
+    pub target_explicit: bool = false,
+    pub directory: Option<str> = Option.None,
+}
+
+/// `install-skill` options: target (auto/all/agents/claude/codex/opencode) or an explicit --dir.
+pub fn parse_install_skill_args(args: [str]) -> InstallSkillArgs fails { CliError } {
+    let opts = InstallSkillArgs {}
+    let i: u64 = 0u64
+    while i < args.len() {
+        let a: str = args[i]
+        if a == "--json" {
+            i += 1u64
+        } else if a == "--target" {
+            if opts.target_explicit {
+                fail CliError.usage("--target may only be given once")
+            }
+            let v = next_value(args, i, "--target")?
+            if v != "auto" && v != "all" && v != "agents" && v != "claude" && v != "codex" && v != "opencode" {
+                fail CliError.usage("invalid --target '${v}': expected auto, all, agents, claude, codex, or opencode")
+            }
+            opts.target = v
+            opts.target_explicit = true
+            i += 2u64
+        } else if a == "--dir" {
+            if opts.directory is .Some(_) {
+                fail CliError.usage("--dir may only be given once")
+            }
+            let v = next_value(args, i, "--dir")?
+            if v.len() == 0u64 {
+                fail CliError.usage("--dir must not be empty")
+            }
+            opts.directory = Option.Some(v)
+            i += 2u64
+        } else if a.starts_with("-") {
+            fail CliError.usage("unknown option '${a}' for install-skill")
+        } else {
+            fail CliError.usage("unexpected argument '${a}' for install-skill")
+        }
+    }
+    if opts.target_explicit && opts.directory is .Some(_) {
+        fail CliError.usage("--target and --dir cannot be combined")
+    }
+    opts
+}

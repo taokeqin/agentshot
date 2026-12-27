@@ -142,3 +142,23 @@ Conventions:
 - Preserve the stable JSON field names; only add fields in a backward-compatible way.
 - No interactive prompts in data commands; `doctor --request` is the only opt-in system prompt.
 - Build: `blood build agentshot.main -o agentshot`. Binary at repo root is gitignored.
+- Platform: currently macOS 15.2+ Apple Silicon (arm64) only (AppKit/ScreenCaptureKit/Carbon +
+  Blood's prebuilt macOS arm64 toolchain). Keep this limitation accurate in README/help.
+- Agent discovery: `install-skill` writes the bundled `SKILL_MD` constant (frontmatter `name:
+  agentshot`) to agent skill directories. Default `--target auto` uses existing standard roots
+  (`~/.agents/skills`, `~/.claude/skills`, `~/.codex/skills`, `~/.config/opencode/skills`) and
+  falls back to `~/.agents/skills`; explicit targets: `all`, `agents`, `claude`, `codex`,
+  `opencode`; `--dir PATH` writes `PATH/SKILL.md` directly and cannot combine with `--target`.
+  Re-running reports `installed` / `updated` / `unchanged` JSON. Keep `SKILL_MD`, `HELP`, and
+  `help_response` in sync when CLI behavior changes.
+- CI/CD: `.github/workflows/ci.yml` runs Blood check/test/lint/build on `macos-15` (arm64) for
+  `main` and PRs; `.github/workflows/release.yml` triggers on `v*` tags, validates the tag equals
+  `package.blood` version and `src/model.blood` `VERSION_TRIPLE`, builds, packages
+  `agentshot-macos-arm64.tar.gz` + `SHA256SUMS.txt`, and publishes a GitHub Release with
+  `install.sh` using `GITHUB_TOKEN` (`contents: write`). Blood toolchain pinned to 0.0.22 via
+  Blood's install.sh in both workflows.
+- `install.sh` is a POSIX curl installer: checks Darwin/arm64/macOS 15.2+, downloads the asset
+  and `SHA256SUMS.txt` from `/releases/latest/download` or pinned `/releases/download/vX.Y.Z`,
+  verifies SHA-256 and archive members, installs atomically to `${AGENTSHOT_INSTALL_DIR:-$HOME/.local/bin}`,
+  and runs `agentshot version` as a smoke check. Keep asset name `agentshot-macos-arm64.tar.gz`
+  stable and update version examples in both READMEs when cutting releases.

@@ -100,9 +100,12 @@ Interactive UI invariants (learned the hard way):
   menubar paths. In editing mode `keyDown` routes events through `interpretKeyEvents:` so the
   system input context handles standard layouts and IME composition: `insertText:` appends to
   `textBuffer`, `setMarkedText:` stores `markedText` (previewed with orange/yellow underline),
-  `unmarkText` / commit flushes marked text, `doCommandBySelector:` maps newline to commit,
-  cancel to cancel, delete to `deleteTextBackward`. Cmd+V paste is handled before
-  interpretKeyEvents. `firstRectForCharacterRange:` returns the caret rect in screen coordinates
+  `unmarkText` / commit flushes marked text. When `markedText` is empty, Return/Enter commits,
+  Esc cancels and Delete/forward-delete removes a composed character directly in `keyDown`
+  (do not depend on the input context synthesizing `doCommandBySelector:` in the manual event
+  loop); with active marked text those keys route through `interpretKeyEvents:` so the IME can
+  select/convert/cancel composition, and `doCommandBySelector:` is the fallback mapping. Cmd+V
+  paste is handled before interpretKeyEvents. `firstRectForCharacterRange:` returns the caret rect in screen coordinates
   for candidate-window placement. Text editing shows an inline pill at the anchor and a hint
   line under the toolbar.
 - ScreenCaptureKit semaphore waits use `shot_wait_semaphore` with a 10s timeout; never restore

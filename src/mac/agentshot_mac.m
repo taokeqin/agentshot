@@ -2644,6 +2644,24 @@ static CGFloat shot_distance_to_segment(NSPoint p, NSPoint a, NSPoint b) {
             [self pasteText];
             return;
         }
+        // While an IME composition is active, let the input context handle Return/Esc/Delete
+        // (commit candidate, cancel composition, delete a composition character). With no marked
+        // text, handle these keys directly so the editor does not depend on the input context
+        // synthesizing doCommandBySelector in the manual event loop.
+        if (self.markedText.length == 0) {
+            if (key == 36u || key == 76u) {
+                [self commitTextEditing];
+                return;
+            }
+            if (key == 53u) {
+                [self cancelTextEditing];
+                return;
+            }
+            if (key == 51u || key == 117u) {
+                [self deleteTextBackward];
+                return;
+            }
+        }
         // Route through the system input context so standard keyboard layouts and IME text
         // composition (candidate window, marked text) work on the custom inline editor.
         [self interpretKeyEvents:@[event]];
